@@ -1,7 +1,8 @@
 ---
 name: merit-aktiva-masters
 description: Look up and create Merit Aktiva customers, vendors, items, tax codes, and chart-of-accounts entries. Use to resolve names to GUIDs before posting transactions, or to onboard new master data.
-last-verified: 2026-05-12
+metadata:
+  last-verified: "2026-05-12"
 ---
 
 # merit-aktiva-masters

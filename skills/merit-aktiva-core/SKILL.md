@@ -1,7 +1,8 @@
 ---
 name: merit-aktiva-core
 description: Authenticate and call the Merit Aktiva REST API — HMAC-SHA256 query-string signing, request conventions, rate limits, error handling. Use before any other Merit skill in this plugin.
-last-verified: 2026-05-12
+metadata:
+  last-verified: "2026-05-12"
 ---
 
 # merit-aktiva-core

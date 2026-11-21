@@ -1,7 +1,8 @@
 ---
 name: merit-aktiva-sales
 description: Create, list, credit, and email sales invoices in Merit Aktiva; trigger e-invoices via Omniva/Telema/bank. Use when issuing customer invoices, posting credit notes, or pulling sales-side data.
-last-verified: 2026-05-12
+metadata:
+  last-verified: "2026-05-12"
 ---
 
 # merit-aktiva-sales

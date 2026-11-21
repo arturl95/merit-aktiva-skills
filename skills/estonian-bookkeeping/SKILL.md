@@ -1,7 +1,8 @@
 ---
 name: estonian-bookkeeping
 description: Apply current (2026) Estonian tax rules — VAT (käibemaks) 24/13/9, distributed-profit CIT 22/78, payroll taxes, KMD codes, fringe benefits, security tax status. Use for any Estonian bookkeeping decision (with or without Merit Aktiva).
-last-verified: 2026-05-12
+metadata:
+  last-verified: "2026-05-12"
 ---
 
 # estonian-bookkeeping

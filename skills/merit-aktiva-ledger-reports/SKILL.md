@@ -1,7 +1,8 @@
 ---
 name: merit-aktiva-ledger-reports
 description: Create general-ledger journal entries (sendglbatch) and pull P&L (getprofitrep), balance sheet (getbalancerep), customer-debt (getcustdebtrep), sales (getsalesrep), and inventory reports from Merit Aktiva. Use for month-end adjustments and reporting.
-last-verified: 2026-05-12
+metadata:
+  last-verified: "2026-05-12"
 ---
 
 # merit-aktiva-ledger-reports

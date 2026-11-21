@@ -1,7 +1,8 @@
 ---
 name: merit-aktiva-purchases-payments
 description: Post purchase invoices and expense claims, record payments, and import bank statements (camt.053) in Merit Aktiva. Use when entering supplier bills, paying invoices, or reconciling bank transactions.
-last-verified: 2026-05-12
+metadata:
+  last-verified: "2026-05-12"
 ---
 
 # merit-aktiva-purchases-payments
