@@ -9,8 +9,8 @@
     {
       "name": "merit-aktiva-skills",
       "source": "./",
-      "description": "Merit Aktiva for AI agents — six skills covering authentication, masters (customers/vendors/items/taxes/accounts), sales, purchases & payments, ledger & reports, plus 2026 Estonian tax rules.",
-      "version": "0.2.1",
+      "description": "Merit Aktiva for AI agents — six skills covering authentication, masters (customers/vendors/items/taxes/accounts), sales, purchases & payments, ledger & reports, plus Estonian tax rules for 2026 and 2027.",
+      "version": "0.3.0",
       "author": {
         "name": "AlusLabs",
         "url": "https://aluslabs.com"

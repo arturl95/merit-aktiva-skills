@@ -10,15 +10,15 @@ The endpoint name is plural — it accepts a batch in `{ "Items": [ ... ] }`.
 
 | Field | Type | Req (create) | Notes |
 |---|---|---|---|
-| `Code` | string(20) | yes | Unique per company. **Different VAT rates require different codes** so KMD INF reconciles. |
+| `Code` | string(20) | yes | Unique per company. **Different VAT rates require different codes, and goods and services must not share one**, or the VAT declaration is wrong. Merit does not enforce this. |
 | `Description` | string(100) | yes | Primary description. Truncated if too long. |
 | `Type` | enum | yes | 1 = stock, 2 = service, 3 = item (non-stock physical) |
 | `Usage` | enum | yes | 1 = sales, 2 = purchases, 3 = both |
-| `UOMName` | string(64) | yes for stock | Unit of measure (`tk`, `h`, `kg`, …). Must exist or be added via `senduom`. |
+| `UOMName` | string(64) | yes for stock | Unit of measure (`tk`, `h`, `kg`, …). Must exist or be added via `senduom`; see [dimensions-and-prices.md](dimensions-and-prices.md#units-of-measure). |
 | `EANCode` | string | no | Barcode |
 | `DefLocationCode` | string(20) | required if multi-stock company | Default warehouse |
 | `DescriptionEN`, `DescriptionRU`, `DescriptionFI` | string(100) | no | Translations |
-| `TaxId` | GUID | recommended | Default VAT code from `gettaxes` cache |
+| `TaxId` | GUID | recommended | Default VAT code from the tax cache |
 | `ItemGrCode` | string | no | Item group code; must exist in the database |
 | `GTUCode` | enum | no | PL-only sales tag (1–13) |
 | `SalesAccCode` | string(10) | no | GL account override for sales (default from chart of accounts) |
@@ -58,7 +58,7 @@ Update an existing item. `Id` is required; all other fields are optional.
 | `TaxId` | GUID | |
 | `GTUCode` | int | Poland only, values 1–13 |
 
-Response: not documented; treat as success/error HTTP status.
+Response: not documented; judge by the HTTP status and the error text, and read the item back.
 
 ## `POST /api/v1/getitems`
 
@@ -74,6 +74,11 @@ Filter fields:
 | `Type` | int | 1/2/3 |
 
 Response object fields: `ItemId`, `Code`, `Name`, `NameEN`, `NameFI`, `NameRU`, `UnitofMeasureName`, `Type0` (numeric), `Type` (text), `SalesPrice`, `InventoryQty`, `ReservedQty`, `VatTaxName`, `Usage0`, `Usage`, `SalesAccountCode`, `PurchaseAccountCode`, `InventoryAccountCode`, `ItemCostAccountCode`, `DiscountPct`, `LastPurchasePrice`, `ItemUnitCost`, `InventoryCost`, `ItemGroupName`, `DefLoc_Name`, `EANCode`, `GTUCodes`.
+
+- There is no change-date filter and no `ChangedDate` in the result, so an incremental sync has to compare the full list.
+- The unit is called `UnitofMeasureName` here but `UOMName` when you send it. Sending `UnitofMeasureName` is ignored without a warning.
+- There is no API call to delete an item.
+- Customer-specific prices are not here; see `getprice` in [dimensions-and-prices.md](dimensions-and-prices.md#prices-and-discounts).
 
 ## `POST /api/v2/getitemgroups`
 
@@ -105,16 +110,17 @@ Because **different VAT rates require different item codes**, name items so the 
 - `EXPORT-CONSULT-HR` — consulting hourly @ 0% (export of services)
 - `EU-CONSULT-HR` — consulting hourly @ 0% (intra-EU B2B)
 
-This keeps the KMD INF reconciliation per item code straightforward.
+Merit does not block reuse of a code at another rate. An item created on the fly by `sendinvoice` keeps the VAT code of the row that created it, so a reused code ends up with a wrong default. Enforce the rule in your own code.
 
 ## Multi-location stock
 
-If the company has multiple warehouses (`Settings → Locations`), every stock item (`Type: 1`) must declare a `DefLocationCode`. Fetch the list via `POST /api/v1/getlocations` (returns `Code`, `Name`).
+If the company has multiple warehouses (`Settings → Locations`), every stock item (`Type: 1`) must declare a `DefLocationCode`. Fetch the list via `POST /api/v2/getlocations`; see [fixed-assets-and-inventory.md](../../merit-aktiva-ledger-reports/references/fixed-assets-and-inventory.md).
 
 ## Rich example
 
+`POST /api/v2/senditems`
+
 ```json
-POST /api/v2/senditems
 {
   "Items": [
     {
@@ -127,7 +133,7 @@ POST /api/v2/senditems
       "UOMName": "h",
       "TaxId": "24pct-tax-guid",
       "ItemGrCode": "SERVICES",
-      "SalesAccCode": "30000"
+      "SalesAccCode": "3000"
     },
     {
       "Code": "WIDGET-A",
@@ -139,14 +145,15 @@ POST /api/v2/senditems
       "DefLocationCode": "TLN",
       "TaxId": "24pct-tax-guid",
       "ItemGrCode": "GOODS",
-      "SalesAccCode": "30100",
-      "PurchaseAccCode": "52100",
-      "InventoryAccCode": "13700",
-      "CostAccCode": "52200"
+      "SalesAccCode": "3000",
+      "InventoryAccCode": "1340",
+      "CostAccCode": "4000"
     }
   ]
 }
 ```
+
+The account codes are from the standard chart; check them against the company's own.
 
 ## Source
 

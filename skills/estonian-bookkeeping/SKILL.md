@@ -1,8 +1,8 @@
 ---
 name: estonian-bookkeeping
-description: Apply current (2026) Estonian tax rules — VAT (käibemaks) 24/13/9, distributed-profit CIT 22/78, payroll taxes, KMD codes, fringe benefits, security tax status. Use for any Estonian bookkeeping decision (with or without Merit Aktiva).
+description: Estonian tax and bookkeeping rules with 2026 and 2027 values. Use for any Estonian bookkeeping decision, with or without Merit Aktiva - choosing a VAT (käibemaks) rate or tax code, mapping a transaction to accounts and KMD lines, reverse charge on EU or non-EU purchases, credit notes, dividends and 22/78 income tax, fringe benefits, representation costs, payroll taxes and minimum wage, board member fees, FIE or entrepreneur account (ettevõtluskonto), VAT registration, and KMD, TSD or annual report deadlines.
 metadata:
-  last-verified: "2026-05-12"
+  last-verified: "2026-12-31"
 ---
 
 # estonian-bookkeeping
@@ -12,85 +12,111 @@ The domain-knowledge layer for any decision that involves Estonian tax. Independ
 ## When to use
 
 - Choosing the VAT code for an invoice or purchase.
-- Computing CIT on a dividend distribution or fringe benefit.
+- Computing income tax on a dividend distribution or fringe benefit.
 - Mapping a transaction to KMD lines.
-- Answering "what's the rate of X in Estonia in 2026".
+- Answering "what's the rate of X in Estonia" for 2026 or 2027.
 - Reviewing a month-end payroll calculation.
 
-## 2026 rate cheatsheet
+## Pick the year first
 
-All rates verified 2026-05-12 against EMTA. See [vat-rates-2026.md](references/vat-rates-2026.md), [corporate-tax.md](references/corporate-tax.md), and [payroll-taxes.md](references/payroll-taxes.md) for full context and citations.
+Decide which period the transaction belongs to, then read the matching column.
+
+- **VAT**: the tax period in which the supply arises.
+- **Payroll and distributions**: the month of **payment**. December 2026 wages paid in January 2027 use the 2027 tax values.
+- **Minimum wage**: the period in which the work is done.
+- For a period after 2027, do not extrapolate. Look the value up at [emta.ee](https://emta.ee/ariklient/maksud-ja-tasumine/tulumaks-ja-sotsiaalmaks/maksumaarad).
+
+## Rate cheatsheet
+
+Checked 2026-12-31 against the statutes and EMTA. Context and citations: [vat-rates.md](references/vat-rates.md), [corporate-tax.md](references/corporate-tax.md), [payroll-taxes.md](references/payroll-taxes.md).
+
+### Values that change on 1 January 2027
+
+| Item | 2026 | From 1 Jan 2027 |
+|---|---|---|
+| Social tax minimum monthly base | €886 | **€946** |
+| Minimum social tax per month (employees and officials only) | €292.38 | **€312.18** |
+| Minimum wage, full time | €946/month, €5.67/hour (from 1 Apr 2026) | **€997/month, €5.93/hour** |
+| FIE quarterly social tax advance | €877.14 | **€936.54** |
+| Entrepreneur account: monthly receipts needed for health insurance | €2,436.50 | **€2,601.50** |
+| VAT-free advertising gift (value excl. VAT) | up to €10 | **up to €21** |
+| VD (intra-EU supply report) | Separate form | Legally part of the VAT return |
+
+### Values that are the same in 2026 and 2027
 
 | Tax | Rate | Notes |
 |---|---|---|
-| **VAT standard** | **24%** | Permanent since 1 Jul 2025 |
+| **VAT standard** | **24%** | Since 1 Jul 2025 |
 | VAT reduced (accommodation) | 13% | Since 1 Jan 2025 |
-| VAT reduced (books, press, certain medicines) | 9% | Books since 2022, press since 1 Jan 2025 |
+| VAT reduced (books, press, listed medicines) | 9% | Press since 1 Jan 2025 |
 | VAT zero | 0% | Exports, intra-EU supply (B2B), international transport |
 | VAT exempt | — | Financial, insurance, healthcare, education, some real estate |
-| VAT registration threshold | €40,000/year | Running 12-month rolling |
-| **Corporate income tax (on distributions)** | **22% = 22/78 of net** | 24% plan cancelled Dec 2025; reduced 14/86 abolished 1 Jan 2025 |
-| **Personal income tax** | **22%** | 24% plan cancelled Dec 2025 |
-| Basic exemption (general) | **€700/mo** flat | Tax-hump abolished 1 Jan 2026 |
-| Basic exemption (pensioner) | €776/mo | Automatic |
+| VAT registration threshold | €40,000 | Turnover counted from 1 January of the calendar year |
+| **Income tax on distributions** | **22/78 of net** | The lower 14/86 rate ended 1 Jan 2025 |
+| **Personal income tax** | **22%** | |
+| Basic exemption (general) | **€700/month** | Flat; at source only on written application |
+| Basic exemption (pension age) | €776/month | An employer also needs a written application |
 | **Social tax** | **33%** | On gross remuneration, employer pays |
-| Social tax minimum monthly base | €886 → €292.38 min | Triggers on any payment to a person |
-| Unemployment insurance — employee | 1.6% | Withheld |
-| Unemployment insurance — employer | 0.8% | On top of gross |
-| II pillar — default | 2% | Employee can elect 4% or 6% (Jan–Nov applications effective next year) |
-| Minimum wage (1 Apr 2026) | €946/mo, €5.67/hr | |
-| Fringe benefit — car ≤5 years | €1.96 × kW / month | |
-| Fringe benefit — car >5 years | €1.47 × kW / month | |
-| Representation tax-free cap | €50/mo + 2% of payroll | Since 1 Jan 2025 |
-| Excise duties | +10% across the board | 1 Jan 2026 |
+| Unemployment insurance | 1.6% employee, 0.8% employer | Not on board member fees |
+| II pillar | 2%, 4% or 6% | Check the person at Pensionikeskus |
+| Fringe benefit — company car | €1.96 × kW / month; €1.47 if over 5 years old | |
+| Representation, income-tax-free | €50/month + 2% of payroll | Input VAT is not deductible |
 
 ## Security tax (julgeolekumaks)
 
-**Not in force.** Abolished by the Riigikogu on 19 Jun 2025 before it took effect. There is **no** 2% PIT add-on, **no** 2% CIT on accounting profit, **no** 1.6% wage levy. Defence is funded from the permanent VAT/excise hikes instead.
+**Not in force.** The repeal was adopted on 18 June 2025 ([RT I, 08.07.2025, 1](https://www.riigiteataja.ee/akt/108072025001)), before the tax took effect. Do not add it to VAT, payroll or profit calculations.
 
-## Transaction → account → KMD code cheatsheet
+## Transaction → account → KMD line cheatsheet
 
-Default RTJ chart-of-accounts codes shown below — verify per tenant via `merit-aktiva-masters` (`getaccounts`).
+Accounts are those of Merit's standard chart. Companies edit their charts: **read the company's own chart** (`merit-aktiva-masters`) and stop if the account is missing or has another name.
 
-| # | Bookkeeping case | Debit / Credit (default) | Merit VAT code (typical) | KMD lines |
+The tax-code column shows how codes look in Merit (`24%`, `9%`, `0%`, `-`, `(maksuvaba)`). Several active rows can share a code and rate, so select by name as described in `merit-aktiva-masters`, and ask when zero or several rows fit.
+
+KMD line numbers are explained in the [KMD line legend](references/vat-rates.md#kmd-line-legend). They are the same in 2026 and 2027.
+
+| # | Bookkeeping case | Debit / Credit | Merit tax code | KMD lines |
 |---|---|---|---|---|
-| 1 | Domestic sale 24% | Dr 12xx Receivables / Cr 3000, Cr 2120 | Käive 24% | 1 + 4 |
-| 2 | Domestic purchase 24% (fully deductible) | Dr 5xxx, Dr 1230 / Cr 21xx | Sisendkm 24% | 5 |
-| 3 | Intra-EU acquisition of goods (reverse charge) | Dr 5210, Dr 1230 / Cr 21xx; self-VAT: Dr 1230 / Cr 2120 | EL kaup pöördkm 24% | 1+4 / 5 / 6+6.1 |
-| 4 | Intra-EU services (reverse charge, Art. 44) | same as #3 | EL teenus pöördkm 24% | 1+4 / 5 / 7 |
-| 5 | Services from outside EU (reverse charge) | same as #4 | 3. riigi teenus pöördkm | 1+4 / 5 / 7 |
-| 6 | Export of goods (non-EU, 0%) | Dr 12xx / Cr 3010 | Eksport 0% | 3 + 3.2 |
-| 7 | Intra-EU supply of goods (B2B, 0%) | Dr 12xx / Cr 3050 | EL kaup 0% | 3 + 3.1 + 3.1.1; + VD |
-| 8 | Export of services (B2B EU, 0%) | Dr 12xx / Cr 3050 | EL teenus 0% | 3 + 3.1; + VD |
-| 9 | Fuel for passenger car (mixed use, 50% deductible) | Dr 5510 (gross 50% + net 50%), Dr 1230 (50% of VAT) / Cr 21xx | Sisendkm 24% sõiduauto 50% | 5 reduced |
-| 10 | Representation cost | Dr 6080, Dr 1230 / Cr 21xx; CIT on overage via TSD annex 5 | Sisendkm 24% | 5; TSD annex 5 |
-| 11 | Fringe benefit — company car | Dr 6090 (kW × €1.96 or €1.47) / Cr 2390 | n/a (taxes only) | TSD annex 4 |
-| 12 | VAT-exempt sale | Dr 12xx / Cr 3xxx | Maksuvaba käive | 8 |
+| 1 | Domestic sale 24% | Dr 1200 / Cr 3000, Cr 2310 | `24%` | 1, 4 |
+| 2 | Domestic purchase 24%, fully deductible | Dr 4xxx cost, Dr 2311 / Cr 2110 | `24%` | 5 |
+| 3 | Intra-EU acquisition of goods (reverse charge) | Dr 1340 or cost / Cr 2110; self-assessed VAT Dr 2314 / Cr 2310 | `24%` on a vendor with EU country and VAT number | 1, 4, 5, 6, 6.1 |
+| 4 | Services from an EU business (reverse charge) | Dr 4xxx / Cr 2110; Dr 2314 / Cr 2310 | as row 3 | 1, 4, 5, **6** (not 6.1) |
+| 5 | Services from a non-EU business (reverse charge) | as row 4 | Untested through the API: post one, then check that the GL entry has Dr 2314 / Cr 2310 | 1, 4, 5, 7 |
+| 6 | Export of goods (non-EU) | Dr 1200 / Cr 3020 | `0%` | 3, 3.2 |
+| 7 | Intra-EU supply of goods (B2B) | Dr 1200 / Cr 3010 | `0%` | 3, 3.1, 3.1.1; VD data |
+| 8 | Services to an EU business | Dr 1200 / Cr 3015 | `0%` | 3, 3.1; VD data |
+| 9 | Fuel for a passenger car in mixed use | Dr 4430 (net + half of VAT), Dr 2311 (half of VAT) / Cr 2110 | `50% auto (24%)` | 5, 5.4 with number of cars |
+| 10 | Representation (entertaining guests) | Dr 4980 **gross** / Cr 2110 | `-` (no input VAT) | none; TSD annex 5 |
+| 11 | Private use of a company car | Income tax Dr 4670 / Cr 2370; social tax Dr 4680 / Cr 2320 | n/a | none; TSD annex 4 |
+| 12 | VAT-exempt sale | Dr 1200 / Cr 3060 | `(maksuvaba)` | 8 |
+| 13 | Services to a non-EU business | Dr 1200 / Cr 3025 | `0%` | 3 |
+| 14 | Domestic sale 9% | Dr 1200 / Cr 3040, Cr 2310 | `9%` | 2, 4 |
+| 15 | Domestic sale 13% (accommodation) | Dr 1200 / Cr the company's 13% sales account, Cr 2310 | `13%` | 2², 4 |
+| 16 | Fixed asset purchase | Dr 18xx, Dr 2312 / Cr 2110 | `PV KM 24%` | 5, 5.2 |
+| 17 | Import VAT paid to customs | Dr 2313 / Cr 2110 | `-` | 5, 5.1 |
+| 18 | Dividend | Dr 2970 / Cr 2400; income tax Dr 7000 / Cr 2360 | n/a | none; TSD annex 7 and INF 1 |
 
-KMD line legend:
-- 1 — taxable supply 24% (base); 4 — VAT due at 24%.
-- 2 — taxable supply 13%; 4.1 — VAT due at 13%.
-- 2.1 — taxable supply 9%; 4.2 — VAT due at 9%.
-- 3 — zero-rated supply (3.1 intra-EU, 3.1.1 intra-EU goods, 3.2 export of goods).
-- 5 — deductible input VAT.
-- 6 — intra-EU acquisition of goods (base); 6.1 taxable.
-- 7 — other reverse-charge acquisitions.
-- 8 — exempt supplies.
-- 9 — import VAT (postponed accounting).
+Rows 3–5: line 5 applies only as far as the purchase serves taxable supplies.
+
+## Credit notes
+
+- Report a credit note in the period in which it is **issued**, on both the seller's and the buyer's side, once the original return has been filed (VAT Act § 29 (7)). Do not backdate it and do not restate the original return.
+- Credit at the **original rate**. A credit of a 22% sale goes on line 1², a 20% sale on line 1¹.
+- A corrected KMD is for actual errors, not for credit notes.
+- § 29 (7) does not apply to a credit note given because the customer did not pay.
 
 ## Verify-before-filing rule
 
-This skill's `last-verified` date is the last manual cross-check against emta.ee. Before submitting any KMD, TSD, INF, or annual report, **re-verify the rate values and forms against the live emta.ee page** linked in each reference file. Estonia legislates frequently; rates can change with as little as one-quarter notice.
+`last-verified` is the last check against the statutes and EMTA. Before submitting any KMD, TSD, INF or annual report, **re-verify the rates and forms at emta.ee**. If the filing period is later than the periods covered here, treat every number as unverified.
 
 ## When to read each reference
 
-- [vat-rates-2026.md](references/vat-rates-2026.md) — VAT scope by category, reverse-charge cases, registration thresholds, e-invoicing rules, KMD line legend in detail.
-- [corporate-tax.md](references/corporate-tax.md) — 22/78 math with worked examples, fringe-benefit gross-up, representation cost rules, gifts/donations.
-- [payroll-taxes.md](references/payroll-taxes.md) — PIT, social tax, UI, II pillar, basic exemption mechanics, employer-cost example, board-member-fee specifics.
-- [deadlines.md](references/deadlines.md) — TSD (10th), KMD/INF (20th), annual report, VD, Intrastat, OSS/IOSS.
-- [small-business-schemes.md](references/small-business-schemes.md) — cash-basis VAT, OÜ vs FIE, board member fees, entrepreneur account (ettevõtluskonto).
+- [vat-rates.md](references/vat-rates.md) — VAT scope by category, registration, reverse charge, KMD line legend, 2027 VAT changes, e-invoicing.
+- [corporate-tax.md](references/corporate-tax.md) — 22/78 math with worked examples, fringe-benefit gross-up, representation, gifts and donations.
+- [payroll-taxes.md](references/payroll-taxes.md) — PIT, social tax and its minimum, UI, II pillar, basic exemption, worked payroll example, board member fees.
+- [deadlines.md](references/deadlines.md) — TSD (10th), KMD/INF/VD (20th), annual report, Intrastat, OSS/IOSS, moved dates, excise.
+- [small-business-schemes.md](references/small-business-schemes.md) — cash-basis VAT, OÜ vs FIE, entrepreneur account (ettevõtluskonto).
 
 ## Cross-references
 
-- For the Merit Aktiva VAT-code GUIDs: `merit-aktiva-masters`.
-- For posting transactions that consume these mappings: `merit-aktiva-sales`, `merit-aktiva-purchases-payments`, `merit-aktiva-ledger-reports`.
+- Merit tax-code and account lookup: `merit-aktiva-masters`.
+- Posting transactions that use these mappings: `merit-aktiva-sales`, `merit-aktiva-purchases-payments`, `merit-aktiva-ledger-reports`.

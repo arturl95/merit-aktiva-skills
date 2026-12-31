@@ -1,37 +1,57 @@
 # Taxes and accounts — the per-session caches
 
-Every transactional Merit endpoint requires GUIDs and codes that are unique per company. Resolve them once per session via the two endpoints below, cache the results, and reuse for every subsequent call.
+Every transactional Merit endpoint requires GUIDs and codes that are unique per company. Resolve them once per session via the two lists below, cache the results, and reuse for every subsequent call.
 
-## `POST /api/v1/gettaxes`
+## Taxes — `GET /api/v2/taxes`
 
-Body: `{}` (or empty body — most servers accept both, but `{}` is canonical).
+The older form is `POST /api/v1/gettaxes` with body `{}`. Which form to use, and how a GET is signed, is covered in [merit-aktiva-core](../../merit-aktiva-core/SKILL.md#base-urls-and-versions). The manual also lists a filter `NonActive` (0 all, 1 active only, 2 inactive only); filter the full list yourself instead.
 
 ### Response shape
 
 ```json
 [
-  { "Id": "11111111-...", "Code": "KM24",  "Name": "Käibemaks 24%",        "NameEN": "VAT 24%",  "NameRU": "НДС 24%", "TaxPct": 24.00 },
-  { "Id": "22222222-...", "Code": "KM13",  "Name": "Käibemaks 13%",        "NameEN": "VAT 13%",  "NameRU": "НДС 13%", "TaxPct": 13.00 },
-  { "Id": "33333333-...", "Code": "KM9",   "Name": "Käibemaks 9%",         "NameEN": "VAT 9%",   "NameRU": "НДС 9%",  "TaxPct": 9.00  },
-  { "Id": "44444444-...", "Code": "KM0",   "Name": "Käibemaks 0%",         "NameEN": "VAT 0%",   "NameRU": "НДС 0%",  "TaxPct": 0.00  },
-  { "Id": "55555555-...", "Code": "EL24",  "Name": "Pöördkäibemaks EL 24%", "NameEN": "Reverse VAT EU 24%", "TaxPct": 24.00 },
-  { "Id": "66666666-...", "Code": "EXP",   "Name": "Eksport 0%",            "NameEN": "Export 0%", "TaxPct": 0.00 },
-  { "Id": "77777777-...", "Code": "KMv",   "Name": "Käibemaksuvaba",        "NameEN": "VAT-exempt", "TaxPct": 0.00 }
+  { "Id": "11111111-...", "Code": "24%", "Name": "24% käibemaks", "NameEN": "24% VAT", "NameRU": "24% НДС", "TaxPct": 24.0, "NonActive": false, "CountryId": 0 },
+  { "Id": "22222222-...", "Code": "9%", "Name": "9% käibemaks", "NameEN": "9% VAT", "NameRU": "9% НДС", "TaxPct": 9.0, "NonActive": false, "CountryId": 0 }
 ]
 ```
 
-The `Code` strings above are conventions — actual codes vary slightly per company because tenants can edit them. **Always look up by `Code` AND `TaxPct` together** to disambiguate. Never hard-code `Id` values across companies.
+(Illustrative values.)
 
-### Cache structure
+| Field | Notes |
+|---|---|
+| `Id` | GUID, unique per company. This is the `TaxId` everywhere else |
+| `Code` | Short label, e.g. `24%`, `9%`, `0%`, `-`, `(maksuvaba)`, `50% auto (24%)`, `PV KM 24%`. **Not unique** |
+| `Name`, `NameEN`, `NameRU` | Tell what the code is for. The name is printed on the invoice |
+| `TaxPct` | Rate |
+| `NonActive` | Real boolean here |
+| `CountryId` | 0 = local. Anything else is a foreign code (e.g. OSS) |
+| `CountryCode` | Filled only when `CountryId` is not 0 |
 
-Build two indexes when you cache:
+### Choosing a tax code
 
+A company's list easily has 30 or more rows, and several **active** rows can share the same code and rate: ordinary VAT, OSS sales, margin scheme, a foreign establishment, input-VAT codes. Taking "the first 24%" books the wrong kind of VAT, and **Merit does not object**: it has accepted an input-VAT code on a sales line without any error (verified live, 2026).
+
+1. Keep rows with `NonActive: false` and `CountryId: 0`. Merit is reported to refuse inactive codes.
+2. Keep rows with the wanted `TaxPct`.
+3. Match the `Name` (or `NameEN`) for the purpose. For 0% this decides between EU supply, export, exempt and "not turnover" (*Ei ole käive*).
+4. **Exactly one row left** → use it. **None or several** → stop, show the candidates to the user and ask. Store the confirmed `Id` for this company.
+
+Never fall back to a special-scheme or input-VAT code. This also applies to old rates: if the ordinary 20% or 22% code is inactive, stop and ask.
+
+```python
+from decimal import Decimal
+
+def pick_tax(taxes: list[dict], name: str, pct: Decimal) -> str:
+    hits = [t for t in taxes
+            if t["NonActive"] is False and t["CountryId"] == 0
+            and Decimal(str(t["TaxPct"])) == pct
+            and t["Name"].strip() == name]
+    if len(hits) != 1:
+        raise LookupError(f"{len(hits)} active local tax codes named {name!r} at {pct}%: ask the user")
+    return hits[0]["Id"]
 ```
-by_code = { tax.Code: tax for tax in taxes }            # exact-code lookup
-by_pct  = { tax.TaxPct: [tax, ...] for tax in taxes }   # may have multiple per rate (e.g. domestic 24% vs reverse-charge 24%)
-```
 
-For lookups by rate, when more than one matches the same `TaxPct`, distinguish by `Code` substring (e.g. `EL` prefix → reverse charge; `KM` prefix → domestic).
+Which treatment a transaction needs is decided in `estonian-bookkeeping`, not here.
 
 ### When to refresh
 
@@ -39,15 +59,15 @@ Once per session is enough. Invalidate the cache only when:
 
 - The user changed a VAT code in the Merit UI mid-session.
 - A new VAT rate took effect (e.g. annual EU rate changes).
-- You receive a 400 on a `sendinvoice` whose `TaxId` resolves correctly in your cache.
+- A document is rejected although its `TaxId` is in your cache.
 
-## `POST /api/v1/getaccounts`
+## Accounts — `GET /api/v2/accounts`
 
-Body: `{ "UsageFilter": 0 }` for the full chart of accounts. Filter values:
+The older form is `POST /api/v1/getaccounts` with `{ "UsageFilter": 0 }`. Filter values:
 
 | `UsageFilter` | Returns |
 |---|---|
-| 0 (default) | All accounts |
+| 0 or missing | All accounts |
 | 1 | Cost accounts (expenses) |
 | 2 | Cost contra-accounts |
 | 3 | Purchase VAT accounts |
@@ -57,46 +77,65 @@ Body: `{ "UsageFilter": 0 }` for the full chart of accounts. Filter values:
 ```json
 [
   {
-    "AccountID":     "guid",
-    "NoActive":      false,
-    "Code":          "1010",
-    "Name":          "Kassa",
-    "NameEN":        "Cash",
-    "NameRU":        "Касса",
-    "TaxName":       null,
-    "TaxNameEN":     null,
-    "TaxNameRU":     null,
+    "AccountID": "<guid>",
+    "NonActive": "False",
+    "Code": "1000",
+    "Name": "Kassa",
+    "NameEN": "Cash",
+    "NameRU": null,
+    "TaxName": "Ei ole käive",
+    "TaxNameEN": null,
+    "TaxNameRU": null,
     "LinkedVendorName": null,
-    "IsParent":      false,
-    "ReportdescName":   "Käibevara",
-    "ReportdescNameEN": "Current assets",
-    "CashflowName":     "...",
-    "CashflowNameEN":   "..."
+    "IsParent": "Detailne",
+    "ReportdescName": "...",
+    "ReportdescNameEN": "...",
+    "CashflowName": "...",
+    "CashflowNameEN": "...",
+    "DimValues": null
   }
 ]
 ```
 
-### Estonian RTJ defaults (verify per tenant)
+(Illustrative values.)
+
+**`NonActive` and `IsParent` are strings here**, unlike in the tax list. Live values were `"False"` and `"Detailne"` (a detail account you can post to); the manual's sample shows `"Ei"`/`"Jah"` for `NonActive`. A truthiness test is wrong, because every non-empty string is true. Compare the text and fail on anything unknown:
+
+```python
+def is_active(account: dict) -> bool:
+    value = account["NonActive"]
+    if value in ("False", "Ei"):
+        return True
+    if value in ("True", "Jah"):
+        return False
+    raise ValueError(f"unknown NonActive value {value!r} on account {account['Code']}")
+```
+
+### Standard chart
+
+These codes are in Merit's standard Estonian chart. A company can add, rename or deactivate accounts, so **read the company's own list before posting** and fail loudly when a code is missing or inactive.
 
 | Code | Name | Use |
 |---|---|---|
-| 1010 | Kassa | Cash on hand |
-| 1020 / 1110 | Pangakontod | Bank accounts |
-| 12xx (1210, 1230) | Nõuded ostjate vastu | Accounts receivable |
-| 1230 | Sisendkäibemaks | Input VAT |
-| 1370 | Material in stock | Stock (varied codes) |
+| 1000 | Kassa | Cash on hand |
+| 1200 | Ostjatelt laekumata arved | Accounts receivable |
+| 1210 | Maksude ettemaksukonto | Tax prepayment account |
+| 1340 | Müügiks ostetud kaubad | Goods for resale |
+| 1350 | Ettemaksed tarnijatele | Prepayments to suppliers |
 | 2110 | Võlad tarnijatele | Accounts payable |
-| 2120 | Käibemaksu kohustus | Output VAT |
-| 2380 | Töötasude võlg | Wages payable |
-| 2390 | Maksuvõlad | Payroll/other taxes payable |
-| 2410 | Käibemaks | (Older charts) VAT control account |
-| 3000 / 3010 / 3050 | Müügitulu / Eksport / EL müük | Sales / Export / EU sales |
-| 5210 | Ostetud kaubad | Cost of goods purchased |
-| 5510 | Sõidukite kulud | Vehicle costs |
-| 6080 | Esinduskulud | Representation costs |
-| 6090 | Erisoodustused | Fringe benefits |
+| 2310 | Müügi käibemaks | Output VAT |
+| 2311 | Sisendkäibemaks | Input VAT |
+| 2314 | Pöördkäibemaks | Reverse-charge VAT |
+| 2317 | Tasumisele kuuluv käibemaks | VAT payable |
+| 2500 | Ostjatelt saadud ettemaksed | Prepayments received |
+| 3000 | Kauba, teenuse müük Eestis 24% | Domestic sales 24% |
+| 3010 / 3015 | Kauba / teenuse müük Eur.Liitu 0% | Sales of goods / services to the EU |
+| 3020 / 3025 | Kauba / teenuse eksport | Export of goods / services |
+| 3040 | Müügitulu 9% | Sales 9% |
+| 3060 | Maksuvaba müügitulu | Exempt sales |
+| 4000 | Müüdud kaubad soetushinnas | Cost of goods sold |
 
-These are the codes that **Merit Aktiva ships as a default for small Estonian companies**, but every tenant can rename or renumber. Always read from `getaccounts` rather than assume.
+Expense, payroll, tax and FX accounts are in [chart-of-accounts.md](../../merit-aktiva-ledger-reports/references/chart-of-accounts.md). Bank accounts differ per company; take them from `GET /api/v2/banks` (`AccountCode`).
 
 ### Cache structure
 
@@ -104,42 +143,29 @@ These are the codes that **Merit Aktiva ships as a default for small Estonian co
 accounts_by_code = { a.Code: a for a in accounts }
 ```
 
-When code-mapping in skills (e.g. when `estonian-bookkeeping` says "credit account 3000"), look up `accounts_by_code["3000"]` and fail loudly if missing rather than guessing.
-
-## Combined initialization snippet (pseudo-code)
-
-```python
-def init_session():
-    taxes = sign_and_post("/api/v1/gettaxes", {})
-    accounts = sign_and_post("/api/v1/getaccounts", {"UsageFilter": 0})
-    return {
-        "tax_by_code": {t["Code"]: t for t in taxes},
-        "tax_by_pct": defaultdict(list, ...),
-        "account_by_code": {a["Code"]: a for a in accounts}
-    }
-```
-
-Persist the result for the duration of the session. Most production integrations also persist across sessions with a 24-hour TTL.
+When another skill names an account (e.g. "credit account 3000"), look up `accounts_by_code["3000"]` and fail loudly if missing rather than guessing.
 
 ## `POST /api/v2/sendtax`
 
-Create a new tax rate. Only needed when setting up OSS (One-Stop-Shop) or other special tax codes not already in the tenant. In practice this is rare — most companies use the pre-configured Merit VAT codes.
+Create a new tax rate. Only for OSS (One-Stop-Shop) sales to other EU countries. In practice this is rare — most companies use the pre-configured Merit VAT codes.
 
 ### Fields
 
 | Field | Type | Req | Notes |
 |---|---|---|---|
-| `Code` | string(16) | yes | Short code shown in dropdowns |
+| `Code` | string(16) | recommended | Short code shown in dropdowns |
 | `CodeEN` | string(16) | no | English code |
 | `CodeSE` | string(16) | no | Swedish code |
 | `CodeRU` | string(16) | no | Russian code |
-| `Name` | string(40) | yes | Display name |
+| `Name` | string(40) | recommended | Display name |
 | `NameEN` | string(150) | no | English name |
 | `NameSE` | string(150) | no | Swedish name |
 | `NameRU` | string(150) | no | Russian name |
-| `TaxPct` | decimal(18,2) | yes | Rate, e.g. `24.00` |
-| `TaxType` | int | yes | 12 = OSS sale to the EU |
+| `TaxPct` | decimal(18,2) | recommended | Rate, e.g. `24.00` |
+| `TaxType` | int | yes | Only documented value: 12 = OSS sale to the EU |
 | `CountryCode` | string(2) | yes | ISO country code |
+
+The manual marks only `TaxType` and `CountryCode` as required, but a code without a name or rate is useless; always send them.
 
 ### Response
 
@@ -147,10 +173,11 @@ Create a new tax rate. Only needed when setting up OSS (One-Stop-Shop) or other 
 { "CreatedTaxId": "<guid>" }
 ```
 
-Invalidate the `gettaxes` session cache after calling this endpoint.
+Invalidate the tax cache after calling this endpoint.
 
 ## Source
 
 - https://api.merit.ee/connecting-robots/reference-manual/tax-list/
 - https://api.merit.ee/connecting-robots/reference-manual/send-tax/
 - https://api.merit.ee/connecting-robots/reference-manual/accounts-list/
+- https://api.merit.ee/connecting-robots/reference-manual/banks-list/

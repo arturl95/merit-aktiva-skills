@@ -1,6 +1,6 @@
 # `sendinvoice` v2 — full schema
 
-`POST /api/v2/sendinvoice`. Use v2 unless you specifically need v1 behaviour; v2 adds dimensions, currency rate auto-fill, payer object, file attachments, and Polish KSeF fields.
+`POST /api/v2/sendinvoice`. v2 has dimensions, currency rate auto-fill, a payer object, file attachments, and Polish KSeF fields; v1 is planned to be discontinued.
 
 ## Root fields
 
@@ -8,32 +8,32 @@
 |---|---|---|---|
 | `Customer` | CustomerObject | yes | By `Id` (recommended) or fully-specified new customer |
 | `InvoiceNo` | string(35) | yes | Unique. No server-side locking. |
-| `AccountingDoc` | enum | no | 1=invoice, 2=rachunek (PL), 3=paragon (PL), 4=no doc, **5=credit invoice**, 6=prepayment invoice, 7=finance charge, 8=delivery order, 9=group invoice. Default 1. |
+| `AccountingDoc` | enum | no | 1=invoice, 2=rachunek (PL), 3=paragon (PL), 4=no doc, **5=credit invoice**, 6=prepayment invoice, 7=finance charge, 8=delivery order, 9=group invoice. The manual states no default; send it explicitly for anything but an ordinary invoice. |
 | `DocDate` | YYYYMMDD | no | Defaults to today |
 | `DueDate` | YYYYMMDD | no | Defaults to `DocDate + customer.PaymentDeadLine` |
-| `TransactionDate` | YYYYMMDD | no | Date the supply was performed; defaults to `DocDate` |
-| `RefNo` | string(36) | no | Auto-generated viitenumber if omitted |
+| `TransactionDate` | YYYYMMDD | no | Ledger date; also decides the VAT return period. Defaults to `DocDate` |
+| `RefNo` | string(36) | no | Omit it and Merit generates a valid viitenumber: the digits of `InvoiceNo` plus the 7-3-1 check digit (verified live; `2026-0042` → `202600428`). Numbers that differ only in letters would get the same reference. If you send your own, validate the check digit yourself |
 | `CurrencyCode` | string(4) | no | ISO; defaults to customer's `CurrencyCode` or company default |
 | `CurrencyRate` | decimal(18,7) | no | v2: ECB rate of `DocDate` if omitted |
 | `DepartmentCode` | string(20) | no | Must exist |
-| `ProjectCode` | string(20) | no | Must exist |
 | `InvoiceRow` | array of InvoiceRowObject | yes | At least one |
-| `TaxAmount` | array of TaxObject | yes | Grouped by `TaxId`, summed across rows |
-| `TotalAmount` | decimal(18,2) | no | Net of VAT (server recomputes; passing it explicitly is a sanity check) |
-| `RoundingAmount` | decimal(18,2) | no | Cash rounding adjustment |
+| `TaxAmount` | array of TaxObject | yes | Grouped by `TaxId`, summed across rows. Omitting it gives 500 `urn:NullReferenceException` |
+| `TotalAmount` | decimal(18,2) | no | **Net** of VAT. Must equal the sum of the rounded rows, else `Ridade summa ei võrdu arve summaga` |
+| `RoundingAmount` | decimal(18,2) | no | Rounds the invoice total (`TotalSum`). Does not affect `TotalAmount` |
 | `Payment` | PaymentObject | no | Marks invoice paid in one go |
-| `Hcomment` | string(4K) | no | Header comment (printed top) |
-| `Fcomment` | string(4K) | no | Footer comment (printed bottom) |
-| `ContractNo` | string(35) | no | Reference to a contract |
-| `PDF` | string | no | Base64 of a custom PDF to attach |
+| `Hcomment` | string(4K) | no | Header comment (printed top). If omitted, Merit takes it from the customer card |
+| `Fcomment` | string(4K) | no | Footer comment (printed bottom). If omitted, Merit takes it from the customer card |
+| `ContractNo` | string(35) | no | Contract number, included in the e-invoice |
+| `PDF` | string | no | Base64 of a custom PDF to attach. See [invoice-pdf-and-email.md](invoice-pdf-and-email.md) |
 | `FileName` | string(100) | no | v2 — file name for the PDF |
 | `Payer` | PayerObject | no | v2 — when payer differs from invoice customer |
 | `ReserveItems` | bool | no | v2 — reserve stock immediately |
 | `DeliveryType` | bool | no | v2 |
-| `Dimensions` | array of DimensionsObject | no | v2 |
+| `Dimensions` | array of DimensionsObject | no | v2. Projects and cost centres go here; `ProjectCode` and `CostCenterCode` are documented on v1 only |
 | `ProcCodes` | array of strings | no | PL only: SW, EE, TP, TT_WNT, TT_D, MR_T, MR_UZ, I_42, I_63, B_SPV, B_SPV_DOSTAWA, B_MRV_PROWIZJA, MPP, WSTO_EE, IED |
-| `PolDocType` | enum | no | PL only: 1=RO, 2=WEW, 3=FP, 4=OJPK |
 | `KsefNumber` | string(36) | no | PL only |
+
+There is no invoice-language field: the language comes from the customer's `SalesInvLang`.
 
 ## `InvoiceRowObject`
 
@@ -41,37 +41,40 @@
 |---|---|---|---|
 | `Item` | ItemObject | yes | See below |
 | `Quantity` | decimal(18,3) | yes | |
-| `Price` | decimal(18,7) | no | If omitted, looked up from the item's price table |
+| `Price` | decimal(18,7) | no | If omitted, looked up from the sales price table (see [dimensions-and-prices.md](../../merit-aktiva-masters/references/dimensions-and-prices.md)) |
 | `DiscountPct` | decimal(18,2) | no | Whole-number percent (5 = 5%) |
-| `DiscountAmount` | decimal(18,2) | no | Computed by server if `DiscountPct` set |
-| `TaxId` | GUID | yes | From `gettaxes` cache. Required on every row, even 0%. |
+| `DiscountAmount` | decimal(18,2) | no | `Quantity * Price * DiscountPct / 100`, subtracted from the row before row rounding. Merit's examples send it together with `DiscountPct`; do the same. Negative on a credit invoice |
+| `TaxId` | GUID | yes | From the tax cache. Required on every row, even 0%; omitting it gives 500 `urn:NullReferenceException`. Merit does not check that the code suits a sale |
 | `LocationCode` | string(20) | no | For stock items |
 | `DepartmentCode` | string(20) | no | |
 | `GLAccountCode` | string(10) | no | Override default sales account |
-| `ProjectCode` | string(20) | no | |
-| `ItemCostAmount` | decimal(18,2) | conditional | **Required for credit-invoice rows of stock items.** |
+| `ItemCostAmount` | decimal(18,2) | conditional | **Required for credit-invoice rows of stock items.** See [credit-invoices.md](credit-invoices.md) |
 | `VatDate` | YYYYMMDD | no | Tax point if different from invoice date |
-| `CostCenterCode` | string(20) | no | v1 only; if used, must exist in company database |
-| `Dimensions` | array | no | v2 |
+| `Dimensions` | array of DimensionsObject | no | v2 |
+
+Merit ignores unknown row fields without a warning. A unit sent on the row as `UnitofMeasureName` was dropped (verified live); it belongs in `Item.UOMName`.
 
 ## `ItemObject` (within row)
 
 | Field | Type | Req | Notes |
 |---|---|---|---|
-| `Code` | string(20) | yes | Looked up by code; if not found and other fields supplied, created on the fly |
+| `Code` | string(20) | yes | Looked up by code; if not found and other fields supplied, created on the fly. A created item keeps this row's VAT code as its default |
 | `Description` | string(150) | yes | Truncated if longer |
 | `Type` | enum | yes when adding | 1=stock, 2=service, 3=item |
-| `UOMName` | string(64) | no | Unit of measure |
+| `UOMName` | string(64) | no | Unit of measure. The only place to send the unit |
 | `DefLocationCode` | string(20) | conditional | Required for stock items in multi-stock companies |
 | `GTUCode` | enum | no | PL-only (1–13) |
-| `SalesAccCode` | string(10) | no | v2; override |
-| `PurchaseAccCode` | string(10) | no | v2 |
-| `InventoryAccCode` | string(10) | no | v2 |
-| `CostAccCode` | string(10) | no | v2 |
+| `SalesAccCode`, `PuchaseAccCode`, `InventoryAccCode`, `CostAccCode` | string(10) | no | v2. Used only when this row creates a new **stock** item. To change the account of a row, use the row's `GLAccountCode` |
+
+The manual spells `PuchaseAccCode` without the first "r" on this page and `PurchaseAccCode` on the item page. Which one works here is untested; create stock items with `senditems` instead.
 
 ## `CustomerObject` (within invoice)
 
-If `Id` is present, all other fields are ignored. Otherwise, the same shape as `merit-aktiva-masters/references/customers.md` `sendcustomer` request.
+Three cases, per the manual:
+
+- **`Id` found** → that customer is used and the other fields are ignored. Recommended.
+- **No `Id` (or not found), `Name` exists in Merit** → the existing customer is used, and its stored data wins over your payload. Matching is by **name**, not by registry code.
+- **Neither matches** → a new customer is created from the other fields. Required then: `Name`, `NotTDCustomer`, `CountryCode`; send `City` too when the country is not `EE`, because `sendcustomer` requires it there. Same fields as `sendcustomer` in [customers.md](../../merit-aktiva-masters/references/customers.md).
 
 ## `TaxObject` (within `TaxAmount`)
 
@@ -80,7 +83,7 @@ If `Id` is present, all other fields are ignored. Otherwise, the same shape as `
 | `TaxId` | GUID | yes |
 | `Amount` | decimal(18,2) | yes |
 
-**Important**: group rows by `TaxId`, sum the per-row VAT (each row's `Quantity * Price * (1 - DiscountPct/100) * (TaxPct/100)`, rounded to 2dp), then build one `TaxAmount` entry per distinct `TaxId`.
+**Important**: group rows by `TaxId`, sum the per-row VAT (the row's net amount rounded to 2dp, times `TaxPct / 100`, rounded to 2dp again), then build one `TaxAmount` entry per distinct `TaxId`. Do not calculate VAT once on the group total: Merit books it per row and silently replaces a differing amount. See [conventions.md](../../merit-aktiva-core/references/conventions.md#rounding-invoice-totals).
 
 ## `DimensionsObject` (v2 — used in header and row `Dimensions` arrays)
 
@@ -88,27 +91,36 @@ If `Id` is present, all other fields are ignored. Otherwise, the same shape as `
 |---|---|---|
 | `DimId` | int | Dimension identifier |
 | `DimValueId` | GUID | Dimension value identifier |
-| `DimCode` | string | Dimension code |
+| `DimCode` | string | Dimension value code |
+
+Fetch the ids with `getdimensions`; see [dimensions-and-prices.md](../../merit-aktiva-masters/references/dimensions-and-prices.md).
+
+## `PayerObject` (v2)
+
+Used when somebody other than the invoice customer pays. It works like the customer object: `Id` if the payer exists, otherwise `Name`, `NotTDCustomer` and `CountryCode` are required and the payer is created. Other fields: `RegNo`, `VatRegNo`, `CurrencyCode`, `PaymentDeadLine`, `OverDueCharge`, `RefNoBase`, `Address`, `City`, `County`, `PostalCode`, `PhoneNo`, `PhoneNo2`, `HomePage`, `Email`, `SalesInvLang`, `Contact` (string(35)), `GLNCode`, `PartyCode`, `EInvOperator`, `EInvPaymId`, `BankAccount`, `Dimensions`, `CustGrCode`, `ShowBalance`. Per the reference manual, untested.
 
 ## `PaymentObject` (optional, marks invoice paid)
 
 | Field | Type | Req | Notes |
 |---|---|---|---|
 | `PaymentMethod` | string(150) | yes | Must match a method configured in Merit (e.g. `Bank`, `Cash`) |
-| `PaidAmount` | decimal(18,2) | yes | Including VAT |
+| `PaidAmount` | decimal(18,2) | yes | Including VAT. Not more than the invoice total; less for a partial payment |
 | `PaymDate` | YYYYMMDD or YYYYMMDDHHmm | yes | |
 
 ## Response
 
 ```json
 {
-  "CustomerId": "...",
-  "InvoiceId":  "...",
+  "CustomerId": "<guid>",
+  "InvoiceId":  "<guid>",
   "InvoiceNo":  "2026-0042",
-  "RefNo":      "20260042",
-  "NewCustomer": false
+  "RefNo":      "202600428",
+  "NewCustomer": false,
+  "EInvReceiver": true
 }
 ```
+
+`RefNo` and `NewCustomer` may be null. `EInvReceiver` is listed without a description; by its name it tells whether the customer can receive e-invoices. A 200 without `InvoiceId` is not a success: look the invoice up before doing anything else.
 
 ## Example 1 — minimal viable
 
@@ -167,14 +179,13 @@ If `Id` is present, all other fields are ignored. Otherwise, the same shape as `
   "CurrencyCode": "EUR",
   "CurrencyRate": 1.0,
   "DepartmentCode": "MAIN",
-  "ProjectCode": "P-100",
   "InvoiceRow": [
     {
       "Item": { "Code": "CONSULT-HR", "Description": "Consulting (hourly)", "Type": 2 },
-      "Quantity": 12, "Price": 150.0, "DiscountPct": 10,
+      "Quantity": 12, "Price": 150.0, "DiscountPct": 10, "DiscountAmount": 180.00,
       "TaxId": "<24pct-tax-guid>",
-      "GLAccountCode": "30100",
-      "Dimensions": [{ "DimCode": "REGION", "DimValueId": "<region-value-guid>" }]
+      "GLAccountCode": "3000",
+      "Dimensions": [{ "DimId": 1, "DimCode": "NORTH", "DimValueId": "<region-value-guid>" }]
     },
     {
       "Item": { "Code": "BOOK", "Description": "Book sale (reduced VAT)", "Type": 3 },
@@ -201,6 +212,6 @@ VAT math for the rich example:
 ## Source
 
 - https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/create-sales-invoice/
-- https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/get-sales-invoice-details/
+- https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/get-invoice-details/
 - https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/get-list-of-invoices/
 - https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/delete-invoice/

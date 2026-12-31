@@ -1,62 +1,79 @@
-# Estonian filing deadlines
-
-Source: [EMTA — Tax rates](https://www.emta.ee/en/private-client/taxes-and-payment/declaration-income/tax-rates), [EMTA — Tax types](https://www.emta.ee/en/business-client/taxes-and-payment).
+# Estonian filing deadlines — 2026 and 2027
 
 ## Monthly cycle
 
 | Day | Return | What |
 |---|---|---|
-| **10th** | **TSD** | Income tax & social tax declaration (PIT withheld, social tax, UI, II pillar, fringe benefits annex 4, representation annex 5) |
-| **14th** | **Intrastat** | Trade in goods within the EU — if over the annual threshold |
-| **20th** | **KMD** + **KMD INF** | VAT return + annex listing invoices ≥ €1,000 net per partner |
-| **20th** | **VD / VDP** | Recapitulative statement for intra-EU supplies of goods and services |
+| **10th** | **TSD** | PIT withheld, social tax, unemployment insurance, II pillar, fringe benefits (annex 4), gifts and representation (annex 5), dividends (annex 7) |
+| **14th** | **Intrastat** | **Dispatches** of goods to other member states only, if over the annual threshold (€325,000 in 2026; the 2027 value was not verified, see [stat.ee](https://www.stat.ee/en/intrastat)) |
+| **20th** | **KMD** + **KMD INF** | VAT return + invoice data for partners whose invoices total €1,000 or more excl. VAT in the period |
+| **20th** | **VD / VDP** | Intra-EU supplies of goods and services. A separate report for periods up to 12/2026, part of the VAT return for periods from 1/2027 |
 
-All for the previous calendar month.
+All for the previous calendar month. Payment is due on the same day as the return.
 
-If a deadline falls on a weekend or public holiday, it shifts to the next business day.
+If a tax deadline falls on a weekend or public holiday, it moves to the next working day.
 
-## Quarterly / annual
+| Moved dates | 2026 | 2027 |
+|---|---|---|
+| TSD (10th) | 12 Jan, 11 May, 12 Oct | 11 Jan, 12 Apr, 12 Jul, 11 Oct |
+| KMD (20th) | 22 Jun, 21 Aug, 21 Sep, 21 Dec | 22 Feb, 22 Mar, 21 Jun, 23 Aug, 22 Nov |
+
+From April 2027 VAT data is filed in a new, data-based way. The due day stays the 20th. See [vat-rates.md](vat-rates.md#data-based-filing-from-april-2027).
+
+## Other periods
 
 | Period | Return | Deadline |
 |---|---|---|
-| Quarterly | **OSS** | End of next month (electronic services to consumers in EU) |
-| Monthly (above threshold) | **IOSS** | End of next month (import scheme for low-value goods) |
-| Annual (financial year) | **Majandusaasta aruanne** (annual report) | **6 months** after year-end (typically 30 Jun for calendar-year companies) |
-| Annual | **Income tax annual return (Form A)** for natural persons | 30 Apr |
-| Annual | **Form E** for FIE (sole proprietor) | 30 Apr |
+| Quarterly | **OSS** — distance sales of goods and other B2C services in other member states | End of the month after the quarter |
+| Monthly | **IOSS** — distance sales of imported goods, consignments up to €150, for sellers in the scheme | End of the next month |
+| Annual (financial year) | **Majandusaasta aruanne** (annual report) | **6 months** after year-end (30 June for a calendar year) |
+| Annual | **Form A**, natural persons | 30 April |
+| Annual | **Form E**, FIE and other business income of individuals | 30 April |
 
-## Holiday-affected dates 2026
+## Public holidays
 
-Estonian public holidays that affect filing: 1 Jan, 24 Feb, Good Friday (3 Apr), Easter Sunday (5 Apr), 1 May, Pentecost (24 May), 23 Jun (Võidupüha), 24 Jun (Jaanipäev), 20 Aug, 24–26 Dec.
+1 Jan, 24 Feb, Good Friday, Easter Sunday, 1 May, Pentecost, 23 Jun, 24 Jun, 20 Aug, 24–26 Dec.
 
-When the 10th, 14th, or 20th falls on one of these or a weekend, the deadline moves to the next business day.
+| Moving holiday | 2026 | 2027 |
+|---|---|---|
+| Good Friday | 3 Apr | 26 Mar |
+| Easter Sunday | 5 Apr | 28 Mar |
+| Pentecost | 24 May | 16 May |
 
-## Payment vs declaration
+## Late filing and payment
 
-The deadlines above are for **declaration**. Payment of taxes due is on the same day. If the declaration is filed late, interest accrues from the original due date.
-
-## Penalties
-
-- Late declaration: administrative fine, scaled by delay and by taxpayer category. EMTA typically warns once before fining.
-- Late payment: statutory interest (currently 0.06%/day = ~21.9% annualised).
+- Late payment: interest of 0.06% per day (about 21.9% a year) from the original due date.
+- Late filing: EMTA can set a penalty payment to enforce the return. File a late return at once instead of waiting for a reminder.
 
 ## Excise
 
-Excise duties (alcohol, tobacco, electricity, fuel) increased by **+10% across the board** from 1 Jan 2026, with further increases legislated for 2027–2028. Excise returns are monthly (15th); only relevant to businesses dealing in excise goods.
+Periodic returns are due on the **20th** of the following month; an occasional consignee has a shorter deadline (5th day). Only relevant to businesses that deal in excise goods.
 
-## Reporting calendar — recommended workflow
+| Goods | 2026 | 2027 |
+|---|---|---|
+| Alcohol, tobacco | +10% on 1 Jan 2026 | +5% on 1 Jan 2027 |
+| Petrol, per 1,000 l | €591 | €652 from 1 May 2027 (planned) |
+| Diesel, per 1,000 l | €428 | €493 from 1 May 2027 (planned) |
+| Electricity, per MWh | €2.10 | €4.47 from 1 May 2027 (planned) |
+
+The fuel and electricity increase planned for May 2026 was cancelled. EMTA describes the May 2027 increase as planned, so check it again in April 2027.
+
+## Recommended monthly workflow
 
 For a typical small Estonian OÜ:
 
-1. **By month-end** — ensure all invoices and bank statements are imported into Merit Aktiva.
-2. **By the 5th** — reconcile bank, payroll, and any open documents.
-3. **By the 9th** — finalize TSD figures (PIT, social, UI, II pillar, fringe benefits).
-4. **10th** — file TSD via e-MTA.
-5. **By the 19th** — finalize VAT and INF.
-6. **20th** — file KMD and VD via e-MTA.
-7. **End of FY + ≤6 months** — file annual report via the äriregister (Company Registration Portal).
+1. **By month-end** — all invoices and bank statements are in Merit Aktiva.
+2. **By the 5th** — reconcile bank, payroll and open documents.
+3. **By the 9th** — finalise TSD figures (PIT, social tax, UI, II pillar, fringe benefits).
+4. **10th** — file the TSD in e-MTA and pay.
+5. **By the 19th** — reconcile VAT and INF.
+6. **20th** — file the KMD and pay. It can be sent from Merit's user interface or entered in e-MTA; Merit's API has no KMD endpoint. For periods up to 12/2026, file the VD as well.
+7. **Within 6 months of year-end** — file the annual report in the business register.
 
-## Source
+## Sources
 
-- https://www.emta.ee/en/business-client/taxes-and-payment
-- https://www.emta.ee/en/private-client/taxes-and-payment/declaration-income/tax-rates
+- https://emta.ee/ariklient/maksud-ja-tasumine/kaibemaks/kaibedeklaratsiooni-ja-aruannete-esitamine
+- https://emta.ee/ariklient/maksud-ja-tasumine/kaibemaks/e-kaubanduse-ja-teenuste-erikorrad
+- https://emta.ee/ariklient/maksud-ja-tasumine/aktsiisid/aktsiisideklaratsioonide-esitamine
+- https://emta.ee/uudised/maksumuudatused-2027-aastal
+- https://www.stat.ee/en/intrastat

@@ -1,91 +1,113 @@
 # Example — Import a bank statement and reconcile
 
-**Scenario**: It's the start of a new week. Download last week's camt.053 from Swedbank and import to Merit. 27 transactions; expect most to auto-match via viitenumber, then handle the rest interactively.
+**Scenario**: It's the start of a new week. Download last week's camt.053 from Swedbank and import it to Merit. 27 transactions; expect most to be linked via viitenumber, then handle the rest one by one.
 
 **Skills used**: `merit-aktiva-core`, `merit-aktiva-purchases-payments`, `merit-aktiva-masters`.
 
+**The rule that shapes every step**: one bank line gets one booking. A line is either finished in Merit (linked and confirmed), or removed from the import and posted through the API. Never both.
+
 ---
 
-## Step 1 — Get the file
+## Step 1 — Get the file and the bank
 
 User exports from Swedbank Internetbank → Statements → Format: ISO XML (camt.053) for **2026-05-05 to 2026-05-11**. Save as `stmt-2026-05-w19.xml`.
 
-## Step 2 — Show user the summary before posting
+Read the IBAN, period, line count and closing balance from the XML. Then find the bank in Merit:
 
-> About to import bank statement **stmt-2026-05-w19.xml** for account `EE382200221020145685`, period 2026-05-05 to 2026-05-11. File size: 87 KB. Confirm import?
+```
+GET /api/v2/banks
+```
+
+Take the `BankId` of the row whose `IBANCode` and `CurrencyCode` match the file. No match, or more than one: stop and ask.
+
+## Step 2 — Check that the period is not in Merit already
+
+```
+GET  /api/v2/PaymentImports?bankId=<bank-guid>&bookingDateFrom=2026-05-05&bookingDateTo=2026-05-11&withLines=true
+POST /api/v2/getpayments      { "PeriodStart": "20260505", "PeriodEnd": "20260511", "BankId": "<bank-guid>", "DateType": 0 }
+```
+
+The first call shows unconfirmed bank lines, the second confirmed and hand-entered payments. If either returns lines that are also in the file, stop and show them to the user. Whether Merit skips duplicates on a second import is untested.
+
+## Step 3 — Show the summary before posting
+
+> About to import bank statement **stmt-2026-05-w19.xml** for account `EE382200221020145685`, period 2026-05-05 to 2026-05-11, 27 lines. Nothing from this period is in Merit yet. Confirm import?
 
 Wait for "yes".
 
-## Step 3 — POST
+## Step 4 — POST
 
 Send the raw camt.053 XML as the request body (`Content-Type: application/xml`):
 
 ```
-POST /api/v1/sendcamt53
+POST /api/v2/sendcamt53
 <body: raw contents of stmt-2026-05-w19.xml>
 ```
 
-Response is a plain-text Estonian string, e.g.:
+Response is a plain-text Estonian string:
+
 ```
-Impordi tulemus: 27 kirjet, 22 sobitatud, 5 sobitamata.
+Imporditi 27 makserida (ridu kokku 27).
 ```
 
-Merit auto-matches on `RefNo` (viitenumber) and counterparty IBAN. Matched lines create payments automatically; the 5 unmatched lines must be handled manually.
+This counts imported rows. It does **not** say how many were matched, and nothing is booked yet: all 27 lines are unconfirmed.
 
-## Step 4 — Identify unmatched lines
+After a timeout, do not send the file again. Repeat the `PaymentImports` call from step 2 to see whether the lines arrived.
 
-Merit does not expose an API endpoint to list unmatched import lines. Use `getpayments` with `DateType: 1` (changed-date) and the import window to see what was auto-posted, then cross-reference the original XML to identify the 5 that are missing.
+## Step 5 — Confirm the linked lines in Merit
 
-For each unmatched line, common shapes:
+Confirming is a step in the web interface; the API has no call for it. Ask the user to open Maksed → Panga väljavõtte import, check the linked (green) lines and press "Kinnita". If "Kinnita automaatselt seotud maksed" is on for this bank, linked lines are confirmed without this.
 
-| Date | Direction | Amount | Counterparty | RefNo | Description |
+## Step 6 — List what is left
+
+Repeat the `PaymentImports` call from step 2. Confirmed lines have disappeared, so the result is the open list. Here 21 lines were confirmed and 6 remain:
+
+| # | Date | Direction | Amount | Counterparty | Description |
 |---|---|---|---|---|---|
-| 2026-05-06 | CRDT | 100.00 | "John Doe" | (empty) | "Refund Q1 work" |
-| 2026-05-08 | CRDT | 992.00 | "Acme OÜ" | (empty) | "Inv 2026-0042" — forgot viitenumber |
-| 2026-05-09 | DBIT | 75.50 | "OÜ Logistika Pluss" | (empty) | "Transport invoice" |
-| 2026-05-10 | DBIT | 50.00 | (employee) | (empty) | Reimbursement |
-| 2026-05-11 | CRDT | 12.50 | (unknown) | (empty) | Test transfer |
+| 1 | 2026-05-06 | CRDT | 100.00 | John Doe | "Advance for June work" |
+| 2 | 2026-05-08 | CRDT | 992.00 | Acme OÜ | "Inv 2026-0042" — forgot viitenumber |
+| 3 | 2026-05-09 | DBIT | 75.50 | OÜ Logistika Pluss | "Transport invoice" |
+| 4 | 2026-05-10 | DBIT | 50.00 | (employee) | Reimbursement |
+| 5 | 2026-05-11 | DBIT | 2.40 | Swedbank | Monthly account fee |
+| 6 | 2026-05-11 | CRDT | 12.50 | (unknown) | (empty) |
 
-## Step 5 — Propose matches
+Take the direction from the XML (`CdtDbtInd`). Keep `AccServiceRRef` for each line: it is the bank's own reference and identifies the line in later steps.
 
-For each unmatched line, search local data:
+## Step 7 — Propose matches
 
-```
-POST /api/v2/getinvoices      { "PaidStatus": 0 }   # unpaid sales invoices
-POST /api/v1/getpurchorders   { "UnPaid": true }     # unpaid purchase invoices
-```
-
-Then for each unmatched line:
-
-1. **Acme OÜ €992.00 CRDT** — search open sales invoices for Acme OÜ totaling €992.00 → finds invoice 2026-0042. High confidence.
-2. **OÜ Logistika Pluss €75.50 DBIT** — search open purchase invoices for Logistika Pluss totaling €75.50 → finds purchase invoice LP-456. High confidence.
-3. **John Doe €100.00 CRDT** — no open invoice match. Show user and ask.
-4. **Employee €50.00 DBIT** — no open invoice match; this is likely a payroll-side reimbursement that should go to GL, not as a payment. Show user.
-5. **€12.50 CRDT (unknown counterparty)** — likely test/junk; flag for user judgement.
-
-## Step 6 — Show user a proposed reconciliation table
+Read the open documents, in windows of at most 3 months:
 
 ```
-Line  | Date       | Amount  | Match                          | Action
-------|------------|---------|--------------------------------|--------
-  3   | 2026-05-08 | +992.00 | Inv 2026-0042 (Acme OÜ)        | sendpayment
-  6   | 2026-05-09 | -75.50  | Inv LP-456 (Logistika Pluss)   | sendPaymentV
-  9   | 2026-05-06 | +100.00 | (none — no open invoice)        | manual decision
- 11   | 2026-05-10 | -50.00  | (none — likely reimbursement)   | manual decision
- 19   | 2026-05-11 | +12.50  | (none — unknown counterparty)   | manual decision
+POST /api/v2/getinvoices      { "PeriodStart": "20260301", "PeriodEnd": "20260511", "UnPaid": true, "DateType": 0 }
+POST /api/v2/getpurchorders   { "PeriodStart": "20260301", "PeriodEnd": "20260511", "UnPaid": true, "DateType": 0 }
 ```
 
-Ask the user:
-- Approve auto-matches for lines 3 and 6?
-- For line 9: is this related to an unposted invoice or other receivable?
-- For line 11: post to GL as expense, or to expense-claim subledger?
-- For line 19: write off or hold?
+Repeat with earlier windows if older invoices can be open. Compare the bank amount with `TotalSum - PaidAmount`, and the counterparty with the document's name.
 
-## Step 7 — Execute approved matches
+| # | Match | Proposed booking |
+|---|---|---|
+| 1 | No open invoice; John Doe is a customer | Customer prepayment, settled when the invoice exists |
+| 2 | Invoice 2026-0042, open 992.00 | Payment of the sales invoice |
+| 3 | Purchase invoice LP-456, open 75.50 | Payment of the purchase invoice |
+| 4 | No document | Get the receipts, enter an expense claim, then pay it |
+| 5 | No document needed | Bank expense, account 4340 |
+| 6 | Unknown | Leave unconfirmed until someone identifies it |
 
-After user confirms lines 3 and 6:
+Show this table and ask the user to approve or correct each line. Do nothing for a line that is not explicitly approved.
 
-```
+## Step 8 — Book the approved lines
+
+**Default route: in Merit.** Lines 1–5 are already in the import, so the simplest safe way is for the user to link each one there (invoice, prepayment, or expense account) and confirm it. Then nothing is posted through the API, and the example continues at step 9.
+
+**API route.** Use this only when the user wants the bookings made through the API. For each approved line:
+
+1. The user removes the line from the import in Merit, **without confirming it**. If it cannot be removed, use the default route.
+2. Repeat both calls from step 2. The line's `AccServiceRRef` must be gone from `PaymentImports`, **and** `getpayments` must not show a payment with its date, amount and counterparty. If it does, the line was confirmed, not removed: it is booked, so stop.
+3. Show the payload, get "yes", post it once.
+
+Line 2, the customer's payment:
+
+```json
 POST /api/v2/sendpayment
 {
   "CustomerName": "Acme OÜ",
@@ -93,48 +115,89 @@ POST /api/v2/sendpayment
   "PaymentDate": "20260508",
   "Amount": 992.00,
   "IBAN": "EE382200221020145685",
-  "CurrencyCode": "EUR",
-  "RefNo": ""
+  "CurrencyCode": "EUR"
 }
 ```
 
-```
+`IBAN` is the company's own account. Without it the payment lands in the cash register.
+
+Line 3, the purchase invoice:
+
+```json
 POST /api/v2/sendPaymentV
 {
   "VendorName": "OÜ Logistika Pluss",
   "BillNo": "LP-456",
-  "PaymentDate": "20260509",
+  "PaymentDate": "202605091200",
   "Amount": 75.50,
   "IBAN": "EE382200221020145685",
   "CurrencyCode": "EUR"
 }
 ```
 
-## Step 8 — Handle the leftovers
+Line 1, the advance (per the reference manual, untested for customers):
 
-For line 9 (€100 from John Doe): if no open invoice and no clear assignment, two options:
-- Record as prepayment via `sendprepayment` linked to John Doe (if a vendor/customer record exists), to be settled later.
-- Post to a "to-investigate" GL account via `sendglbatch` and follow up.
+```json
+POST /api/v2/Banks/{bankId}/PrePayments/ForCustomer/{customerId}
+{
+  "Description": "Advance for June work",
+  "DocumentNumber": "ADV-2026-05-06-1",
+  "CurrencyCode": "EUR",
+  "DocumentDate": "2026-05-06",
+  "Amount": 100.00
+}
+```
 
-For line 11 (€50 employee reimbursement): post a `sendpurchinvoice` with `ExpenseClaim: true` after gathering the receipts from the employee, then `sendPaymentV` to clear.
+When the invoice is issued, offset the two with `sendsettlement`.
 
-For line 19 (€12.50 test): if confirmed junk, post via `sendglbatch` to a suspense account (e.g. 1599 — Other receivables / suspense), then write off after investigation.
+Line 5, the bank fee (per the reference manual, untested):
 
-## Step 9 — Final state
+```json
+POST /api/v2/Banks/{bankId}/ExpensePayments
+{
+  "DocumentDate": "2026-05-11",
+  "CurrencyCode": "EUR",
+  "DocumentNumber": "FEE-2026-05-11",
+  "Description": "Monthly account fee",
+  "Lines": [
+    {
+      "AccountCode": "4340",
+      "Quantity": 1,
+      "Price": 2.40,
+      "Amount": 2.40,
+      "Description": "Monthly account fee",
+      "TaxId": "<no-vat-tax-guid>"
+    }
+  ]
+}
+```
 
-After reconciliation:
-- All 27 statement lines either auto-matched or manually handled.
-- Bank account balance in Merit matches the closing balance on the statement.
-- AR and AP balances updated for the matched invoices.
+Interest received goes the same way through `IncomePayments`, account 6050. Check both account codes in the company's own chart. Do not use `sendglbatch` for these: it is a journal entry, not a bank document.
+
+Line 4, the reimbursement: collect the receipts, post `sendpurchinvoice` with `ExpenseClaim: true`, and then book the bank line against that claim by either route. Until the receipts arrive, the line stays unconfirmed.
+
+Line 6, the unknown €12.50: leave it unconfirmed and ask the bank or the payer. Do not guess an account.
+
+## Step 9 — Verify the final state
+
+1. `PaymentImports` for the period returns only the lines deliberately left open (here line 6, and line 4 while receipts are missing).
+2. `getpayments` for the period and bank shows each booked customer and vendor line **exactly once**. Compare date, amount and counterparty with the XML.
+3. For fees booked through the API, `GET /api/v2/Banks/{bankId}/ExpensePayments?docDateFrom=2026-05-05&docDateTo=2026-05-11` shows each `DocumentNumber` once.
+4. The paid invoices show the expected `PaidAmount` in `getinvoice` / `getpurchorder`.
+5. The bank account's balance in Merit equals the statement's closing balance, adjusted for the open lines. With only line 6 open, Merit is €12.50 lower.
+
+Report the open lines to the user by name. Do not call the week reconciled while any remain.
 
 ## Common pitfalls
 
-- **Double-imports**: don't re-import a statement that's already been processed. Merit may create duplicate payments. Cross-check `getpayments` for the period before posting.
-- **Wrong IBAN**: the bank account IBAN in the XML must match an account configured in Merit (Settings → Banks). Mismatched IBAN rejects the entire file.
-- **Customer changed name**: auto-match by IBAN+amount might fail if a customer's stored IBAN changed. Surface as unmatched and update the customer record.
+- **Booking twice**: posting `sendpayment` while the same line waits in the import. When someone confirms the line later, the money is in the books twice.
+- **Importing twice**: check step 2 every time, also when a direct bank connection is on, because it fetches the same lines.
+- **Reading the import response as a match count**: it only counts rows.
+- **Wrong payment posted**: `POST /api/v2/deletepayment/{paymentId}`, then post the right one. There is no opposite-direction payment.
 
 ## Cross-references
 
-- camt.053 structure & matching logic → `merit-aktiva-purchases-payments/references/bank-statement-import.md`.
-- Payment endpoints → `merit-aktiva-purchases-payments/references/payments.md`.
+- Import, confirmation and the one-booking rule → [bank-statement-import.md](../skills/merit-aktiva-purchases-payments/references/bank-statement-import.md).
+- Payment endpoints → [payments.md](../skills/merit-aktiva-purchases-payments/references/payments.md).
+- Expense claims → [merit-aktiva-purchases-payments](../skills/merit-aktiva-purchases-payments/SKILL.md#expense-claim).
 - Customer/vendor lookup → `merit-aktiva-masters`.

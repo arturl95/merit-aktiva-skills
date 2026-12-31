@@ -20,11 +20,13 @@ Confirm the connected company is a trial company before any first write in a ses
 ## Step 2 — Initialize caches
 
 ```
-POST /api/v1/gettaxes        body: {}
-POST /api/v1/getaccounts     body: {"UsageFilter": 0}
+GET /api/v2/taxes            (older form: POST /api/v1/gettaxes, body {})
+GET /api/v2/accounts         (older form: POST /api/v1/getaccounts, body {"UsageFilter": 0})
 ```
 
-From the `gettaxes` response, find the 24% domestic VAT entry by `Code` (typical: `KM24`) and `TaxPct: 24.00`. Cache its `Id` as `tax24_id`.
+From the tax list, find the ordinary domestic 24% code: `TaxPct` 24, `NonActive: false`, `CountryId: 0`, and a `Name` for ordinary VAT. Several rows can share the code `24%` (OSS, margin scheme, a foreign establishment), so if more than one fits, show them and ask the user. Cache the chosen `Id` as `tax24_id`.
+
+Check that accounts 1200, 2310 and 3000 exist and are active in this company.
 
 ## Step 3 — Resolve customer
 
@@ -32,12 +34,12 @@ From the `gettaxes` response, find the 24% domestic VAT entry by `Code` (typical
 POST /api/v1/getcustomers    body: {"RegNo": "12345678"}
 ```
 
-Two outcomes:
+Outcomes:
 
-- **Found** → grab `CustomerId`. Proceed.
-- **Not found** → create:
+- **One found** → grab `CustomerId`. Proceed.
+- **Several found** → stop. Have the duplicates merged in Merit first.
+- **Not found** → create with `POST /api/v2/sendcustomer`:
   ```json
-  POST /api/v2/sendcustomer
   {
     "Name": "Acme OÜ",
     "RegNo": "12345678",
@@ -61,8 +63,9 @@ POST /api/v1/getitems        body: {"Code": "CONSULT-HR"}
 
 If not found, create:
 
+`POST /api/v2/senditems`
+
 ```json
-POST /api/v2/senditems
 {
   "Items": [{
     "Code": "CONSULT-HR",
@@ -129,9 +132,18 @@ Response:
   "CustomerId": "<guid>",
   "InvoiceId":  "<guid>",
   "InvoiceNo":  "2026-0042",
-  "RefNo":      "20260042",
-  "NewCustomer": false
+  "RefNo":      "202600428",
+  "NewCustomer": false,
+  "EInvReceiver": true
 }
+```
+
+If the call times out or fails with a 5xx, do **not** post again. Look the invoice up first: `POST /api/v2/getinvoices2` with `{"InvNo": "2026-0042"}`.
+
+Then read it back and compare `TaxAmount` (240.00) and `TotalSum` (1,240.00) with what the user confirmed:
+
+```
+POST /api/v2/getinvoice      body: {"Id": "<InvoiceId>"}
 ```
 
 ## Step 8 — (Optional) Retrieve PDF
@@ -142,23 +154,33 @@ POST /api/v2/getsalesinvpdf   body: {"Id": "<InvoiceId>"}
 
 Decode `FileContent` (base64) and save locally if the user wants the PDF.
 
-## Step 9 — (Optional) Email
+## Step 9 — (Optional) Send it
+
+By email, to the address on the customer card (show it to the user first):
 
 ```
-POST /api/v2/sendinvoicebyemail
-{ "Id": "<InvoiceId>", "Email": "billing@acme.ee" }
+POST /api/v2/sendinvoicebyemail   body: {"Id": "<InvoiceId>"}
 ```
+
+Or as an e-invoice, if the customer can receive one (`api-noeinv` means they cannot):
+
+```
+POST /api/v2/sendinvoiceaseinv    body: {"Id": "<InvoiceId>"}
+```
+
+Both answer `OK` on success. Each needs its own confirmation.
 
 ## Outcome
 
 - Sales invoice 2026-0042 posted, total €1,240.00 incl. 24% VAT.
-- KMD line 1 (taxable supply 24%) +€1,000.00; line 4 (VAT due 24%) +€240.00.
-- AR balance for Acme OÜ +€1,240.00 (account 1210).
+- KMD line 1 (taxable supply 24%) +€1,000.00; line 4 (total VAT) +€240.00.
+- AR balance for Acme OÜ +€1,240.00 (account 1200).
 - Revenue (account 3000) +€1,000.00.
-- Output VAT (account 2120) +€240.00.
+- Output VAT (account 2310) +€240.00.
 
 ## Cross-references
 
-- VAT code mapping → `estonian-bookkeeping/references/vat-rates-2026.md` row 1.
+- VAT treatment → transaction cheatsheet in `estonian-bookkeeping/SKILL.md`.
+- Choosing the `TaxId` → `merit-aktiva-masters/references/taxes-and-accounts.md`.
 - Full `sendinvoice` schema → `merit-aktiva-sales/references/sendinvoice-schema.md`.
 - Customer schema → `merit-aktiva-masters/references/customers.md`.

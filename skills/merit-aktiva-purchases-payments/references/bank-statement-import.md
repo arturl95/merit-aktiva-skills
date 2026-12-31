@@ -1,6 +1,6 @@
 # Bank statement import (camt.053)
 
-Merit Aktiva imports bank statements in **ISO 20022 camt.053** XML — the format every Estonian bank has used since 2018. The endpoint is `sendcamt53`; Merit then auto-matches lines to open invoices.
+Merit Aktiva imports bank statements in **ISO 20022 camt.053** XML, which Estonian banks export from the internet bank. The endpoint is `sendcamt53`. Importing creates **unconfirmed** bank lines; a line becomes a payment only when it is confirmed.
 
 ## Where to get the file
 
@@ -11,7 +11,7 @@ Merit Aktiva imports bank statements in **ISO 20022 camt.053** XML — the forma
 | LHV | Online banking → Statements → ISO XML (camt.053) |
 | Luminor | Online banking → Statements → ISO 20022 format |
 
-For high-volume needs, all four banks offer **automated daily push** via FIDAVISTA or the EU PSD2 AISP API to a configured endpoint — outside the scope of this skill but worth wiring up.
+For daily use, a direct bank connection saves the file handling: see [below](#direct-bank-connection-instead-of-file-import-verified-2026-11).
 
 ## The endpoint
 
@@ -29,17 +29,25 @@ The request body is the **raw XML file** — not a JSON wrapper. Supported schem
 
 > **Important:** The endpoint name is `sendcamt53`, not `sendbankstatement`. The body is raw XML, not a JSON object with a `FileContent` base64 field. The Merit auth signature is still appended to the URL as query parameters (same as all other endpoints).
 
-Response: a plain-text Estonian message such as `"Imporditi 22 makserida (ridu kokku 27)"` (imported 22 payment rows, 27 total). There is no structured JSON response with `ImportId`, `LinesTotal`, etc.
+Response: a plain-text Estonian message such as `Imporditi 22 makserida (ridu kokku 27).` (22 payment rows imported, 27 rows in total). It says nothing about how many lines were matched, and there is no structured JSON with an import id.
 
-## Auto-matching logic
+Whether importing the same file twice creates duplicate lines is untested. Before importing, read `PaymentImports` and `getpayments` for the statement period and stop if lines are already there.
 
-Merit attempts to match each statement line to an open invoice in this order:
+## From line to payment
 
-1. **`RefNo` (viitenumber)** — the Estonian reference-number standard. If the bank line carries a viitenumber matching an outstanding invoice's `RefNo`, it auto-matches and posts a `sendpayment` / `sendPaymentV` automatically. This is the highest-confidence path.
-2. **Counterparty IBAN + amount** — if the line has the customer/vendor's known IBAN and the amount matches an outstanding invoice within ±€0.05, it matches.
-3. **Amount + date proximity** — last resort; the line is suggested but flagged as needing manual confirmation.
+1. Import the file (or let the direct connection fetch it).
+2. Merit links a line to an open invoice when it recognises it. Only the **viitenumber** (reference number) link is verified; Merit does not document its other rules.
+3. Someone presses "Kinnita" in Maksed → Panga väljavõtte import, or automatic confirmation of linked lines is switched on. There is no confirm call in the API.
+4. Only now does the payment exist: it appears in `getpayments` and the invoice's `PaidAmount` changes.
 
-Lines with no match end up as **"to reconcile"** entries in the Merit UI (Bank → Reconcile). Use `getpayments` with `DateType: 1` (ChangedDate) to poll for newly-created payment records after an import.
+## One bank line, one booking
+
+An imported line and a payment posted through the API for the same money are two documents. If the line is later confirmed, the money can be booked twice. For every line pick one route:
+
+- **Default: finish it in Merit.** A person links the line and confirms it. Post nothing through the API.
+- **API route:** first have the imported line removed in Merit, unconfirmed. Then check that it is gone from `PaymentImports` **and** that no matching payment is in `getpayments` (a line also leaves `PaymentImports` when it is confirmed). Only then post it with the right call from [payments.md](payments.md#pick-the-endpoint).
+
+If the imported line cannot be removed, do not post through the API.
 
 ## Reading imported lines — `PaymentImports`
 
@@ -50,7 +58,7 @@ GET /api/v2/PaymentImports?bankId=<bank-guid>&bookingDateFrom=YYYY-MM-DD&booking
 
 - Dates here are ISO `YYYY-MM-DD`, unlike most Merit endpoints.
 - Max window is 3 months. Longer returns 400 `Valideerimine ebaõnnestus (PeriodTooLong)`.
-- Get `bankId` from `getbanks`.
+- Get `bankId` from `GET /api/v2/banks` (match on `IBANCode`; the field is `BankId`).
 
 Verified response row (live test, 2026-10):
 
@@ -60,7 +68,7 @@ Verified response row (live test, 2026-10):
 ```
 
 - `PartName` is returned although the docs don't list it. `RefNo` is added when the bank line carries a structured reference.
-- **`PaymentImports` returns only lines that are not yet confirmed.** Once a line is linked and confirmed ("Kinnita") in the UI, it disappears from the response. Linked-but-unconfirmed lines stay and still show `Document: ""`. So "unmatched/unconfirmed bank lines" = the `PaymentImports` result, with `BookingDate` older than your SLA.
+- **`PaymentImports` returns only lines that are not yet confirmed.** Once a line is linked and confirmed ("Kinnita") in the UI, it disappears from the response. Linked-but-unconfirmed lines stay and still show `Document: ""`, so the API cannot tell a linked line from an unlinked one. So "unmatched/unconfirmed bank lines" = the `PaymentImports` result, with `BookingDate` older than your SLA.
 
 ### Auto-matching in practice (verified)
 
@@ -75,3 +83,8 @@ Verified response row (live test, 2026-10):
 - Fetched lines that are not linked (e.g. a tax payment) sit unconfirmed under Panga väljavõtte import. **Unconfirmed lines do not appear in `getpayments`**: a company can show bank lines in the UI and zero payments over the API. Use `PaymentImports` to see them.
 - Wise has no direct connection here. Its statement API returned 403 for an EU business token in our test even though profile and balance reads worked; the reliable route is downloading camt.053 from Wise and importing it (or `sendcamt53`).
 
+## Source
+
+- https://api.merit.ee/connecting-robots/reference-manual/payments/bank-statement-import/
+- https://api.merit.ee/connecting-robots/reference-manual/payments/get-payment-imports/
+- https://api.merit.ee/connecting-robots/reference-manual/banks-list/

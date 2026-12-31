@@ -1,8 +1,8 @@
 ---
 name: merit-aktiva-ledger-reports
-description: Create general-ledger journal entries (sendglbatch) and pull P&L (getprofitrep), balance sheet (getbalancerep), customer-debt (getcustdebtrep), sales (getsalesrep), and inventory reports from Merit Aktiva. Use for month-end adjustments and reporting.
+description: Use when posting general-ledger journal entries in Merit Aktiva (accruals, depreciation, reclassifications, corrections, payroll postings), choosing or checking account codes in the chart of accounts, pulling the income statement, balance sheet, customer debts, customer payments, sales, purchase or stock reports, reading or creating fixed assets, recording inventory movements between warehouses, or reconciling VAT accounts at month-end.
 metadata:
-  last-verified: "2026-05-12"
+  last-verified: "2026-12-31"
 ---
 
 # merit-aktiva-ledger-reports
@@ -13,16 +13,17 @@ The general-ledger and reporting layer. Direct journal entry for adjustments tha
 
 - Manual journal entry — depreciation, accruals, reclassifications, FX adjustments, payroll postings, year-end true-ups.
 - Pulling P&L, balance sheet, customer-debt aging, sales report, purchase report, inventory report.
-- Reconciling the VAT control account at month-end.
+- Fixed-asset cards, stock movements in, out or between warehouses.
+- Reconciling the VAT accounts at month-end.
 
 ## GL rules (cast-iron)
 
 1. **EntryRow must balance.** Sum of `Debit` across rows must equal sum of `Credit`. Server validates; unbalanced batch is rejected.
-2. **`AccountCode` and `DepartmentCode` are both required on every EntryRow.** Both must exist in the company database. Pull valid codes from `merit-aktiva-masters` (`getaccounts`, `getdepartments`).
-3. **`VatAmount` is mandatory whenever `TaxId` is set on a row.** Forgetting it returns a misleading "internal error" 500.
+2. **`AccountCode` is required and must be right.** Take it from the company's own chart and check the name: a code with another meaning is accepted silently. `DepartmentCode` must exist in the company (`GET /api/v2/departments`); whether it can be omitted is untested, see [gl-transactions.md](references/gl-transactions.md#departments).
+3. **`VatAmount` is mandatory whenever `TaxId` is set on a row.** Forgetting it returns a misleading "internal error" 500. Whether Merit then posts the VAT itself is **untested**, so do not combine `TaxId` with your own VAT row before the [trial-company check](references/gl-transactions.md#vat-on-gl-rows).
 4. **500-row cap per `sendglbatch`.** Split large batches.
 5. **No GL row deletion.** Reverse with a new batch (swap Debit/Credit on the rows that need to be undone).
-6. **All GL and report endpoints are v1 or v2 as specified.** `sendglbatch`, `getglbatches`, `getglbatch`, `getglbatchesfull` are all **v1**. Report endpoints vary (see references/reports.md).
+6. **Use the documented version.** `sendglbatch`, `getglbatches`, `getglbatch`, `getglbatchesfull` are all **v1**. Report endpoints vary (see [reports.md](references/reports.md)).
 
 ## `sendglbatch` happy path
 
@@ -32,15 +33,15 @@ POST /api/v1/sendglbatch
   "DocNo": "JV-2026-05-001",
   "BatchDate": "20260512",
   "EntryRow": [
-    { "AccountCode": "1010", "DepartmentCode": "MAIN", "Debit": 100.00,  "Memo": "Cash in" },
-    { "AccountCode": "3000", "DepartmentCode": "MAIN", "Credit": 100.00, "Memo": "Revenue" }
+    { "AccountCode": "1080", "Debit": 100.00,  "Memo": "Cash taken to the bank" },
+    { "AccountCode": "1000", "Credit": 100.00, "Memo": "Cash taken to the bank" }
   ]
 }
 ```
 
-Response: `{ "BatchId": "...", "DocNo": "JV-2026-05-001" }`.
+The manual shows no response body for this call. After posting, find the batch by its document number with `getglbatches` and confirm it is there once.
 
-> Note: `DepartmentCode` is **required** on every EntryRow (API v1 only for all GL endpoints).
+If a post times out, look it up the same way before sending it again.
 
 ## Confirmation guardrail
 
@@ -49,7 +50,7 @@ Before any `sendglbatch`, show:
 1. The full payload in a fenced block.
 2. A summary line per row (`Dr/Cr | Account name (code) | Amount | Memo`).
 3. The balance check: sum of debits = sum of credits.
-4. The user-facing effect: "Posts €100 from cash to revenue, dated 2026-05-12."
+4. The user-facing effect: "Moves €100 from cash to deposits in transit, dated 2026-05-12."
 
 Wait for explicit "yes" before POST. For batch journals (e.g. monthly depreciation across 30 fixed assets), show a row-count summary and require batch confirmation.
 
@@ -62,7 +63,7 @@ POST /api/v1/getprofitrep
 { "EndDate": "20260512", "PerCount": 5 }
 ```
 
-Returns hierarchical report lines with `RowType` (1=label, 3=account turnover, 4=formula), `Balance` array (one entry per month, descending from `EndDate`), and `Details` per account.
+Returns `ErrorMsg` and `Data`, the hierarchical report lines with `RowType` (1=label, 3=account turnover, 4=formula), `Balance` array (one entry per month, descending from `EndDate`), and `Details` per account.
 
 ### `getbalancerep` — Financial position (balance sheet)
 
@@ -89,21 +90,24 @@ POST /api/v2/getsalesrep
 { "StartDate": "20260101", "EndDate": "20260512", "ReportType": 2 }
 ```
 
-`ReportType` values: 1=by invoices, 2=by customers, 3=by articles, 4=by fixed assets. Response shape varies by type.
+`ReportType` values: 1=by invoices, 2=by customers, 3=by articles; the manual is inconsistent above 3. Response shape varies by type.
 
 See [reports.md](references/reports.md) for the full list and response shapes.
 
 ## Pre-flight
 
-1. Init caches — `merit-aktiva-masters` `gettaxes`, `getaccounts`.
-2. For VAT-affecting GL rows, decide the TaxId. If unsure, consult `estonian-bookkeeping`.
-3. Build the batch, balance-check locally, then **show + confirm** before POSTing.
+1. Init caches for taxes and accounts — `merit-aktiva-masters`.
+2. Check that the date is in an open year and outside the lock ([`getaccperiods`](../merit-aktiva-core/references/error-playbook.md#checking-that-the-period-is-open--getaccperiods)).
+3. For anything with VAT, prefer an invoice endpoint over a GL batch.
+4. Build the batch, balance-check locally, then **show + confirm** before POSTing.
 
 ## Common GL patterns
 
+Codes are from Merit's [standard chart](references/chart-of-accounts.md). Verify them in the company's chart, and add `DepartmentCode` where the company uses departments.
+
 ### Monthly depreciation
 
-For each fixed asset, debit depreciation expense and credit accumulated depreciation:
+If the company keeps its assets in Merit's fixed-asset register, let Merit calculate depreciation there and do not post it by hand: check `LastDeprDate` with `getfixassets` first ([fixed-assets-and-inventory.md](references/fixed-assets-and-inventory.md)). Without the register, debit depreciation expense and credit accumulated depreciation:
 
 ```json
 POST /api/v1/sendglbatch
@@ -111,15 +115,13 @@ POST /api/v1/sendglbatch
   "DocNo": "DEP-2026-05",
   "BatchDate": "20260531",
   "EntryRow": [
-    { "AccountCode": "6210", "DepartmentCode": "MAIN", "Debit": 333.33, "Memo": "Depreciation - Office equipment May" },
-    { "AccountCode": "1825", "DepartmentCode": "MAIN", "Credit": 333.33, "Memo": "Accum. depreciation - Office equipment" },
-    { "AccountCode": "6210", "DepartmentCode": "MAIN", "Debit": 250.00, "Memo": "Depreciation - Vehicle May" },
-    { "AccountCode": "1825", "DepartmentCode": "MAIN", "Credit": 250.00, "Memo": "Accum. depreciation - Vehicle" }
+    { "AccountCode": "4810", "Debit": 333.33, "Memo": "Depreciation - computers May" },
+    { "AccountCode": "1833", "Credit": 333.33, "Memo": "Accum. depreciation - computers" },
+    { "AccountCode": "4810", "Debit": 250.00, "Memo": "Depreciation - vehicle May" },
+    { "AccountCode": "1831", "Credit": 250.00, "Memo": "Accum. depreciation - vehicle" }
   ]
 }
 ```
-
-For automated depreciation across many assets, use the fixed-asset endpoints (`sendfixedasset`, `getfixedassets`) and let Merit compute monthly depreciation — usually a better fit than manual GL.
 
 ### Accrued expenses (month-end)
 
@@ -129,8 +131,8 @@ POST /api/v1/sendglbatch
   "DocNo": "ACR-2026-05",
   "BatchDate": "20260531",
   "EntryRow": [
-    { "AccountCode": "5300", "DepartmentCode": "MAIN", "Debit": 1500.00,  "Memo": "Accrued legal fees - May (invoice expected June)" },
-    { "AccountCode": "2150", "DepartmentCode": "MAIN", "Credit": 1500.00, "Memo": "Accrued liabilities" }
+    { "AccountCode": "4385", "Debit": 1500.00,  "Memo": "Accrued accounting fees - May (invoice expected June)" },
+    { "AccountCode": "2450", "Credit": 1500.00, "Memo": "Accrued accounting fees - May" }
   ]
 }
 ```
@@ -139,17 +141,18 @@ Reverse in the following month when the actual invoice posts.
 
 ### VAT control reconciliation
 
-At month-end, the input-VAT account (1230) and output-VAT account (2120) balances should sum to the net VAT payable on the KMD. If they don't reconcile (e.g. due to reverse-charge bookings not netting correctly), post an adjusting entry — but first investigate; reconciliation failures usually indicate a miscoded transaction.
+Output VAT is on 2310 (and 2316 for import VAT), input VAT on 2311, 2312, 2313 and 2314. Compare the period's entries on them with the invoice lines, leaving out the VAT closing entry Merit books when a KMD is saved. Method: [reports.md](references/reports.md#building-a-vat-reconciliation-client-side). If they don't reconcile, investigate before posting anything; the usual cause is a miscoded transaction.
 
 ## When to read each reference
 
-- [gl-transactions.md](references/gl-transactions.md) — full `sendglbatch` schema, VatAmount coupling, attachments, dimensions.
-- [chart-of-accounts.md](references/chart-of-accounts.md) — `getaccounts` deep dive, RTJ mapping, common Estonian codes.
-- [reports.md](references/reports.md) — full list of report endpoints with request payloads and response highlights.
+- [gl-transactions.md](references/gl-transactions.md) — full `sendglbatch` schema, VAT on GL rows, departments, attachments, listing, reversal.
+- [chart-of-accounts.md](references/chart-of-accounts.md) — reading the chart, and Merit's standard account codes with Estonian and English names.
+- [reports.md](references/reports.md) — full list of report endpoints with request payloads, paging (`getmoredata`) and response highlights.
+- [fixed-assets-and-inventory.md](references/fixed-assets-and-inventory.md) — fixed-asset cards, locations, responsible persons, stock movements.
 
 ## Cross-references
 
 - For auth and conventions: `merit-aktiva-core`.
-- For account/dimension lookup: `merit-aktiva-masters`.
+- For account lookup, departments and dimensions: `merit-aktiva-masters` ([dimensions-and-prices.md](../merit-aktiva-masters/references/dimensions-and-prices.md)).
 - For VAT codes and Estonian tax math: `estonian-bookkeeping`.
 - For sales / purchase / payment side: respective `merit-aktiva-*` skills.

@@ -1,86 +1,84 @@
 # E-invoicing
 
-Merit Aktiva dispatches e-invoices via the configured network operator. The API itself does not require special parameters — a normal `sendinvoice` call triggers e-invoice delivery if the customer is configured for it.
+Creating an invoice and sending it as an e-invoice are two separate calls.
 
 ## How it works
 
-1. The customer record has an `EInvOperator` field (set via `sendcustomer` / `updatecustomer`, or in the Merit UI).
-2. When you `sendinvoice` for that customer, Merit composes the e-invoice XML (Estonian e-arve standard, schema EVS 923610:2014) and pushes it through the configured operator.
-3. The customer receives the e-invoice in their accounting system or banking app, typically within minutes.
+1. The company activates sending in the Merit UI: **Seadistused → E-arvete jm integratsioonide seadistus**. Sending between Merit Aktiva users is free; for other receivers the company picks an operator (Telema or Finbite; Apix for Finland).
+2. `POST /api/v2/sendinvoice` creates the invoice. The response field `EInvReceiver` (bool) should tell whether the customer can receive e-invoices; the manual lists it without a description.
+3. `POST /api/v2/sendinvoiceaseinv` sends the invoice as an e-invoice.
+4. Check `EInvSent` and `EInvSentDate` on the `getinvoices` row. `1901-01-01T00:00:00` means not sent.
 
-## `EInvOperator` enum
+Do not assume that `sendinvoice` alone delivers an e-invoice: nothing in the manual says so, and in the UI sending is a separate click.
 
-| Value | Operator | Notes |
-|---|---|---|
-| 1 | None | PDF/email only; no e-invoice dispatch |
-| 2 | Omniva e-arvekeskus / Telema EDI | Most common B2B EDI network in Estonia |
-| 3 | Bank — full e-invoice channel | SEB, Swedbank, LHV — full e-arve with attachments |
-| 4 | Bank — limited | Reduced metadata; used for some legacy bank connections |
-
-For Apix / Fitek (Unifiedpost) aggregators, set `EInvOperator: 1` and supply `ApixEInv` with the buyer's Apix identifier.
-
-## Customer-side identifiers
-
-Some operators require additional identifiers on the customer record:
-
-| Field | When required |
-|---|---|
-| `GLNCode` | EDI on Telema/Omniva; 13-digit GS1 Global Location Number |
-| `PartyCode` | Network-specific party code |
-| `ApixEInv` | Apix/Fitek aggregator identifier |
-| `BankAccount` | Required for bank-channel e-invoices (3, 4) |
-
-Example: configuring a customer for Omniva e-arve:
+## `POST /api/v2/sendinvoiceaseinv`
 
 ```json
-POST /api/v2/sendcustomer
-{
-  "Name": "Acme OÜ",
-  "RegNo": "12345678",
-  "NotTDCustomer": false,
-  "CountryCode": "EE",
-  "Email": "ar@acme.ee",
-  "EInvOperator": 2,
-  "GLNCode": "1234567890123"
-}
-```
-
-## B2G — mandatory
-
-Estonian public-sector buyers are mandated to receive e-invoices via the **Riigi e-arvekeskus** network. Selling to a state body? Their record will typically have `EInvOperator: 2` with a `PartyCode` corresponding to their unit. The e-invoice format must be Peppol BIS / EVS 923610.
-
-If a B2G customer's record isn't configured, `sendinvoice` will succeed (the API doesn't enforce e-invoice for B2G) but the buyer's AP system will reject the invoice. Cross-check `EInvOperator` and `PartyCode` are set before posting.
-
-## B2B — opt-in (with a 2025 twist)
-
-For B2B, e-invoicing is optional **unless the buyer has registered in the e-arve äriregister** (the public list of companies opted in to receive e-invoices). The 1 Jul 2025 amendment to the Accounting Act requires the seller to issue an e-invoice on request when the buyer is registered.
-
-Practical: if the customer asks for e-invoice or you see them in the äriregister list at https://earveregister.rik.ee/, configure them with the appropriate `EInvOperator` once and forget about it.
-
-## Triggering an e-invoice for an existing invoice
-
-If you posted an invoice without e-invoice and want to resend it via the network:
-
-```json
-POST /api/v2/sendeinvoice
 { "Id": "<invoice-guid>" }
 ```
 
-(Endpoint exists per the per-tenant API surface; documented as part of sales-invoices. Confirm availability with `gettenants` or via the Merit UI; some companies have to enable e-arve in their license.)
+| Field | Type | Req | Notes |
+|---|---|---|---|
+| `Id` | GUID | yes | `InvoiceId` from `sendinvoice` = `SIHId` from `getinvoices`. One invoice per call |
+| `DelivNote` | bool | no | `true` = without prices |
+
+- Success: `OK`.
+- `api-noeinv`: the receiver cannot take e-invoices. Tell the user and offer email or PDF.
+- After a timeout, check `EInvSent` before sending again.
+
+Per the reference manual, untested.
+
+## `EInvOperator` — two different code lists
+
+**On the customer card and in invoice payloads (what you write):**
+
+| Value | Meaning per the manual |
+|---|---|
+| 1 | Does not exist (no e-invoice) |
+| 2 | E-invoices to the **bank** through Omniva |
+| 3 | Bank, full-extent e-invoice |
+| 4 | Bank, limited-extent e-invoice |
+
+Values 2–4 are routes to the customer's internet bank, not business-to-business networks. For a business customer do not set 2 to "turn on" e-invoicing; the operator is a company-level setting and the receiver's capability comes from the register.
+
+**In `getinvoices` and `getinvoice` results (what you read):** 0 none, 1 Omniva/Finbite, 3 Merit, 4 Apix, 5 Telema.
+
+Never copy a value from an invoice result to a customer card.
+
+## Customer-side identifiers
+
+| Field | Use |
+|---|---|
+| `RegNo` | Identifies an Estonian business receiver; always fill it |
+| `GLNCode` | Global Location Number. The manual says string(10) on customers and invoices and string(14) on offers, while a real GLN has 13 digits; which length is accepted is untested. Write it, then read it back with `getcustomers` |
+| `PartyCode` | Party code, string(20) |
+| `ApixEInv` | E-invoice address of a **Finnish** customer (*verkkolaskuosoite*), used with Apix |
+| `BankAccount`, `EInvPaymId` | Bank-channel e-invoices (2–4) |
+| `ContractNo` (on the invoice) | Contract number for the e-invoice; some public bodies require it |
+
+## Who may demand an e-invoice
+
+Accounting Act § 7¹, in force since 1 Jul 2025 (https://www.riigiteataja.ee/akt/111072026150):
+
+- A buyer marked as an **e-invoice recipient in the business register** (äriregister) may demand an e-invoice from the seller. This applies to private and public buyers alike.
+- An e-invoice is presumed to be in order when it follows the European standard **EN 16931-1**. The parties may agree on another standard, such as the Estonian EVS 923610.
+- § 7¹ has no separate duty for sales to the public sector any more. Procurement law and the contract may still require an e-invoice (not checked here), so for a public buyer treat it as required unless they say otherwise.
+
+Whether a company is marked as a recipient can be seen on its card at https://ariregister.rik.ee/.
+
+`sendinvoice` succeeds even when the buyer expects an e-invoice, so check after posting: if the buyer demands one and `sendinvoiceaseinv` answers `api-noeinv`, tell the user.
 
 ## Inbound e-invoices
 
-E-invoices received from suppliers land automatically in the company's purchase-invoice inbox. Read them via:
+E-invoices received from suppliers land in **Ost → Kinnitamata ostuarved** (unconfirmed purchase invoices) for approval in the UI. The purchase-invoice list `getpurchorders` returns confirmed invoices only; whether the queue can be read through the API is not settled. To push an e-invoice XML into the same queue yourself, use `sendpurchorderxml`. Both are covered in [purchase-invoices.md](../../merit-aktiva-purchases-payments/references/purchase-invoices.md).
 
-```json
-POST /api/v2/getpurchaseinvoices
-{ "PeriodStart": "20260501", "PeriodEnd": "20260512" }
-```
-
-They land in **Ost → Kinnitamata ostuarved** (unconfirmed purchase invoices) for approval in the UI. Note that `sendpurchinvoiceforapproval` does not exist. To push an e-invoice XML into the same queue yourself, use `POST /api/v2/sendpurchorderxml` with the raw XML body (see `merit-aktiva-purchases-payments/references/purchase-invoices.md`). Unconfirmed invoices are not returned by the purchase-invoice list/get endpoints until approved.
+To create a **sales** invoice from an e-invoice XML, see `sendinvoicexml` in [offers-and-recurring.md](offers-and-recurring.md#sendinvoicexml--sales-invoice-from-e-invoice-xml).
 
 ## Source
 
-- https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/create-sales-invoice/
-- https://support.merit.ee/ (operator configuration help — UI-side)
-- https://earveregister.rik.ee/ (e-arve äriregister — list of B2B opt-ins)
+- https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/create-sales-invoice/send-sales-invoice-by-einvoice/
+- https://api.merit.ee/connecting-robots/reference-manual/sales-invoices/get-list-of-invoices/
+- https://api.merit.ee/connecting-robots/reference-manual/customers/create-customer/
+- https://support.merit.ee/et/articles/367622-e-arvete-jm-integratsioonide-seadistus
+- https://support.merit.ee/et/articles/496472-e-arvete-operaator-soomes-finago-apix
+- https://support.merit.ee/et/articles/518818-kas-aktivast-saab-saata-ja-vastu-votta-e-arveid
